@@ -1,0 +1,392 @@
+# Database Design — Railway Express
+
+**Status:** Draft for approval · **Version:** 1.0 · **Date:** 2026-12-08
+**Engine:** MongoDB 7+ (replica set) · **ODM:** Mongoose 8 · **Database:** `railway_express`
+
+---
+
+## 1. Design principles
+
+1. **The database owns booking correctness.** Unique indexes — not application checks — prevent a seat from being sold twice.
+2. **Derive availability.** No per-trip seat rows and no counters. A seat is free when it has no active `BookingSeat`; a booking's seats are active from creation until payment expiry, cancellation or refund.
+3. **Money is integer.** All amounts are `amountPoisha` (`1 BDT = 100 poisha`). No `Decimal128`, no floats, no strings in storage.
+4. **Immutable financial records.** `Payment`, `Refund`, `Ticket`, `AuditLog` are append-only; corrections are new records.
+5. **Snapshots beat joins for history.** A booking stores the fare, station names and trip times it was sold with, so later catalogue edits never rewrite history.
+6. **UTC everywhere.** `serviceDate` is the only date-only field and is a `YYYY-MM-DD` string in `Asia/Dhaka` semantics.
+
+## 2. Entity relationship overview
+
+```mermaid
+erDiagram
+  STATION ||--o{ ROUTE_STOP : "appears in"
+  ROUTE ||--|{ ROUTE_STOP : has
+  TRAIN ||--o{ COACH : has
+  COACH ||--|{ SEAT : contains
+  ROUTE ||--o{ SCHEDULE : "served by"
+  TRAIN ||--o{ SCHEDULE : runs
+  SCHEDULE ||--o{ TRIP : generates
+  ROUTE ||--o{ TRIP : follows
+  TRIP ||--o{ BOOKING_SEAT : "reserved on"
+  BOOKING ||--|{ BOOKING_SEAT : holds
+  BOOKING ||--o{ PASSENGER : contains
+  BOOKING ||--o{ PAYMENT : "paid by"
+  PAYMENT ||--o{ REFUND : "refunded by"
+  BOOKING ||--o| TICKET : issues
+  USER ||--o{ BOOKING : places
+```
+
+`USER`/`SESSION`/`ACCOUNT` are Better Auth collections (native driver), documented in §5.
+
+## 3. Collections
+
+Notation: `?` optional, `→` reference by ObjectId, `⧗` TTL index, `★` unique index.
+
+### 3.1 `stations`
+
+| Field | Type | Constraints |
+| --- | --- | --- |
+| `_id` | ObjectId | |
+| `code` | string | ★ uppercase, 2–8, immutable |
+| `name` | string | 2–80 |
+| `nameBn` | string? | 2–80 |
+| `city` | string | 2–60 |
+| `active` | boolean | default `true` |
+| `createdAt`/`updatedAt` | Date | |
+
+Indexes: `{code:1}` unique; `{name:1}`; `{city:1, active:1}`.
+
+### 3.2 `routes` + embedded `stops`
+
+```ts
+Route {
+  _id, code: string, name: string, active: boolean,
+  stops: [{ stationId, seq: number, distanceKm: number,
+            arrivalOffsetMin: number, departureOffsetMin: number }],
+  createdAt, updatedAt
+}
+```
+
+Rules: `seq` starts at 1 and is contiguous; `distanceKm` strictly increases; offsets are minutes from route origin; at least 2 stops.
+
+Indexes: `{code:1}` unique; `{'stops.stationId':1}`; `{active:1}`.
+
+Stops are embedded because they are always read with the route and never queried independently.
+
+### 3.3 `coachclasses`
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `code` | string | ★ `AC_CHAIR`, `SNIGDHA`, `SHOVAN` |
+| `name` | string | display |
+| `displayOrder` | number | |
+| `active` | boolean | |
+
+### 3.4 `trains`
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `code` | string | ★ e.g. `701` |
+| `name` | string | |
+| `active` | boolean | |
+
+### 3.5 `coaches` and `seats`
+
+```ts
+Coach { _id, trainId, code, classCode, seatCount, layout: { rows, columns }, active }
+Seat  { _id, trainId, coachId, coachCode, classCode, label, row, column, active }
+```
+
+Rules: `seatCount` must equal generated seats; `label` unique per coach (`A1-12A`); seat generation is idempotent (`bulkWrite` upsert by `{coachId,label}`). Seats are never deleted while referenced; `active:false` instead.
+
+Indexes: `coaches` `{trainId:1, code:1}` unique; `seats` `{coachId:1, label:1}` unique, `{trainId:1, classCode:1, active:1}`.
+
+### 3.6 `schedules`
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `routeId` | → Route | required |
+| `trainId` | → Train | required |
+| `departureTime` | string | `HH:mm` in Asia/Dhaka |
+| `operatingDays` | number[] | 0=Sun … 6=Sat |
+| `active` | boolean | |
+| `validFrom` / `validTo` | Date? | publication window |
+
+Indexes: `{routeId:1, trainId:1, departureTime:1}` unique.
+
+### 3.7 `trips`
+
+```ts
+Trip {
+  _id, scheduleId, routeId, trainId,
+  serviceDate: string,            // "YYYY-MM-DD", Asia/Dhaka
+  departureAt: Date, arrivalAt: Date,   // UTC instants
+  status: 'SCHEDULED'|'DEPARTED'|'CANCELLED'|'COMPLETED',
+  cancellationReason?: string,
+  cancelledAt?: Date, cancelledBy?: ObjectId,
+  createdAt, updatedAt
+}
+```
+
+Rules: `departureAt` derived from `serviceDate` + schedule time + route offsets; `{scheduleId, serviceDate}` unique makes trip generation idempotent.
+
+Indexes: `{scheduleId:1, serviceDate:1}` ★; `{departureAt:1, status:1}`; `{routeId:1, departureAt:1}`; `{status:1, serviceDate:1}`.
+
+### 3.8 `fares`
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `routeId` | → Route | |
+| `fromSeq` / `toSeq` | number | ordered pair |
+| `classCode` | string | |
+| `amountPoisha` | number | integer ≥ 1000 (gateway minimum 10 BDT) |
+| `active` | boolean | |
+
+Indexes: `{routeId:1, fromSeq:1, toSeq:1, classCode:1}` ★. Fare edits do not affect existing bookings (amount snapshot).
+
+### 3.9 Seat availability (no dedicated collection)
+
+There is no seat-lock collection in v1. A seat is `AVAILABLE` when no active `BookingSeat` references it, `RESERVED` when the owning booking is `PENDING_PAYMENT`, and `BOOKED` when the booking is `CONFIRMED`.
+
+Deferring pre-checkout holds (ADR-020) removes an entire collection, its TTL index and its expiry job. The `BookingSeat` partial unique index remains the single source of truth. If holds return, they must be a separate collection with `{tripId, seatId}` unique — never a counter.
+
+### 3.10 `bookings`
+
+```ts
+Booking {
+  _id, pnr: string, userId,
+  tripId, routeId, classCode,
+  fromSeq, toSeq, fromStationId, toStationId,
+  departureAt: Date, arrivalAt: Date,
+  tripSnapshot: { trainCode, trainName, fromName, toName, serviceDate },
+  passengers: [{ name, age, gender, idNumber?, seatId, seatLabel, farePoisha }],
+  seatCount: number,
+  totalAmountPoisha: number,
+  status: 'PENDING_PAYMENT'|'CONFIRMED'|'PAYMENT_EXCEPTION'|'EXPIRED'|'CANCELLED'|'REFUNDED',
+  expiresAt: Date,                  // payment window end
+  confirmedAt?: Date,
+  cancelledAt?: Date, cancelledBy?: ObjectId, cancellationReason?: string,
+  refundEligible: boolean,          // default false
+  refundReason?: 'PASSENGER_CANCEL'|'TRIP_CANCELLED'|'PAYMENT_EXCEPTION',
+  contact: { email, phone },
+  schemaVersion: number,            // default 1
+  createdAt, updatedAt
+}
+```
+
+Indexes:
+- `{pnr:1}` ★
+- `{userId:1, createdAt:-1}`
+- `{status:1, expiresAt:1}` — sweeper scans `PENDING_PAYMENT` past `expiresAt`
+- `{tripId:1, status:1}`
+- `{contact.email:1, createdAt:-1}` (normalized lowercase)
+- `{refundEligible:1, refundReason:1, cancelledAt:-1}` — refund queue
+- partial `{status:1}` where `status='PAYMENT_EXCEPTION'` — exception console
+
+### 3.11 `bookingseats`
+
+```ts
+BookingSeat {
+  _id, tripId, seatId, bookingId, userId,
+  classCode, seatLabel,
+  active: boolean,                  // false when cancelled/expired
+  releasedAt?: Date,
+  createdAt, updatedAt
+}
+```
+
+Indexes:
+- `{tripId:1, seatId:1}` **partial unique where `active:true`** ★ — final double-booking guarantee.
+- `{bookingId:1}`; `{tripId:1, active:1}`; `{seatId:1, createdAt:-1}`.
+
+Partial (not plain) unique because released rows are kept for audit.
+
+### 3.12 `payments`
+
+```ts
+Payment {
+  _id, bookingId, userId,
+  tranId: string,                   // ≤30 chars, unique
+  attempt: number,
+  amountPoisha: number, currency: 'BDT',
+  status: 'INITIATED'|'PENDING'|'SUCCESS'|'FAILED'|'CANCELLED'|'EXPIRED'|'EXCEPTION'|'REFUNDED'|'PARTIALLY_REFUNDED',
+  gatewayUrl?: string,
+  sessionKey?: string,
+  valId?: string,
+  bankTranId?: string,
+  cardType?: string,
+  storeAmountPoisha?: number,
+  gatewayStatus?: string,           // raw status
+  riskLevel?: number,
+  failureReason?: string,
+  rawCallback?: Record<string, unknown>,   // redacted, size-capped
+  validatedAt?: Date, paidAt?: Date,
+  createdAt, updatedAt
+}
+```
+
+Indexes: `{tranId:1}` ★; `{bookingId:1, createdAt:-1}`; `{status:1, createdAt:1}` (reconciler); `{valId:1}` sparse unique (dedupe validation re-plays).
+
+> `rawCallback` is capped at 8 KB and strips card fields (`card_no`, `card_issuer*`) before storage. Card data never persists.
+
+### 3.13 `refunds`
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `bookingId` / `paymentId` | → | required |
+| `amountPoisha` | number | ≤ captured amount |
+| `reason` | enum | `PASSENGER_CANCEL`, `TRIP_CANCELLED`, `PAYMENT_EXCEPTION`, `GOODWILL` |
+| `method` | enum | `GATEWAY`, `MANUAL` |
+| `refundTransId` | string | ★ idempotency key for gateway refunds |
+| `refundRefId` | string? | gateway reference |
+| `status` | enum | `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED` |
+| `processedBy` | → User | admin |
+| `note` | string? | ≤ 280 |
+| `createdAt` / `completedAt` | Date | |
+
+Indexes: `{bookingId:1}`; `{paymentId:1}`; `{refundTransId:1}` ★; `{status:1, createdAt:1}`.
+
+### 3.14 `tickets`
+
+```ts
+Ticket {
+  _id, ticketNumber: string, bookingId, pnr,
+  tripId, seatIds: ObjectId[],
+  payloadVersion: 1,
+  kid: string,                      // signing key id, enables rotation
+  signature: string,                // base64url Ed25519 over canonical payload
+  issuedAt: Date,
+  revokedAt?: Date, revokeReason?: string
+}
+```
+
+Indexes: `{bookingId:1}` ★ (one ticket per booking), `{ticketNumber:1}` ★, `{pnr:1}`.
+
+The signature is stored for audit, but verification recomputes it from data — a tampered DB row cannot forge a valid signature without the private key.
+
+### 3.15 `idempotencykeys`
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `key` | string | client-supplied |
+| `userId` | → User | |
+| `route` | string | method + path template |
+| `requestHash` | string | SHA-256 of canonical body |
+| `status` | `IN_PROGRESS` \| `COMPLETED` | |
+| `responseStatus` | number? | |
+| `responseBody` | object? | ≤ 16 KB |
+| `expiresAt` | Date | now + 24 h ⧗ |
+
+Index: `{userId:1, key:1, route:1}` ★; `{expiresAt:1}` TTL 0.
+
+### 3.16 `auditlogs`
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `actorId` | → User? | null for system |
+| `actorRole` | string | |
+| `action` | string | `booking.confirm`, `trip.cancel`, … |
+| `entityType` / `entityId` | string / ObjectId | |
+| `before` / `after` | object? | redacted diffs |
+| `requestId` | string | |
+| `ipHash` | string? | HMAC of IP, never raw |
+| `at` | Date | |
+
+Indexes: `{entityType:1, entityId:1, at:-1}`; `{actorId:1, at:-1}`; `{action:1, at:-1}`. TTL: 2 years (`expireAfterSeconds` on `at`).
+
+### 3.17 `emailoutbox`
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `to` | string | |
+| `template` | enum | `BOOKING_CONFIRMED`, `BOOKING_CANCELLED`, `TRIP_CANCELLED`, `REFUND_COMPLETED` |
+| `payload` | object | no ticket binary, only booking id |
+| `status` | `PENDING` \| `SENT` \| `FAILED` | |
+| `attempts` | number | |
+| `nextAttemptAt` | Date | |
+| `providerMessageId` | string? | |
+| `createdAt` / `sentAt` | Date | |
+
+Indexes: `{status:1, nextAttemptAt:1}`; `{createdAt:-1}`.
+
+### 3.18 `jobleases`
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `name` | string | ★ `expiry-sweeper` |
+| `leaseUntil` | Date | |
+| `lastRunAt` | Date | |
+| `lastResult` | object? | counts, duration |
+
+`findOneAndUpdate({name, leaseUntil: {$lt: now}}, {$set:{leaseUntil: now+60s}})`. Prevents duplicated job side effects across API replicas.
+
+## 4. Index summary (critical path)
+
+| Invariant | Index | Failure mode prevented |
+| --- | --- | --- |
+| One active reservation per seat | `bookingseats {tripId,seatId}` partial unique `active:true` | Double booking, including during payment |
+| One trip per schedule/date | `trips {scheduleId,serviceDate}` unique | Duplicate trip generation |
+| One payment per tran_id | `payments {tranId}` unique | Duplicate gateway orders |
+| One ticket per booking | `tickets {bookingId}` unique | Double ticket issuance |
+| Unique PNR | `bookings {pnr}` unique | Reference collisions |
+| Idempotent mutation | `idempotencykeys {userId,key,route}` unique | Double booking on retry |
+
+## 5. Authentication collections (Better Auth)
+
+Better Auth uses the **native MongoDB driver**; Mongoose is not supported by `@better-auth/mongo-adapter`. The adapter shares the database but not the Mongoose connection.
+
+| Collection | Purpose | Notes |
+| --- | --- | --- |
+| `user` | identity | adds `role` from the admin plugin (`passenger\|counter_staff\|admin`), `phoneNumber?`, `banned?` |
+| `session` | server sessions | index on `userId`, `expiresAt` TTL managed by the adapter |
+| `account` | credentials + OAuth | password hash lives here, never on `user` |
+| `verification` | email verification / reset tokens | short TTL |
+| `rateLimit` | Better Auth rate limiting | only if `storage: "database"` |
+
+Rules:
+- The domain `bookings.userId` references Better Auth's `user._id` string. Never join across adapters in the request path; copy the minimal contact data into the booking.
+- `role` is assigned server-side and can only be changed through the admin plugin or a seed script; it is never accepted from client input.
+- Passengers cannot sign up as staff/admin; staff accounts are created by an admin (`auth.api.createUser`).
+
+## 6. Transactions
+
+| Operation | Transaction scope | Contention |
+| --- | --- | --- |
+| Create booking | availability check + booking insert + bookingseats insert | Per seat set; retried once on `TransientTransactionError` |
+| Confirm payment | payment update + booking update + ticket insert | Per booking |
+| Cancel booking | booking update + bookingseats release | Per booking |
+| Cancel trip | chunked 200 bookings per transaction + trip update | Admin operation, low frequency |
+| Refund record | booking + refund + payment update | Per booking |
+
+Rules: reads inside a transaction use the session; no external HTTP calls inside a transaction (gateway calls happen before/after); transactions have a 5 s `maxTimeMS`; write conflicts are surfaced as `409 STATE_CONFLICT` after one retry.
+
+## 7. Data lifecycle
+
+| Data | Retention | Mechanism |
+| --- | --- | --- |
+| Pending bookings | 10 min | `expiresAt` + sweeper; seats released |
+| Idempotency keys | 24 h | TTL |
+| Email outbox | 90 days after `SENT` | Scheduled cleanup |
+| Audit logs | 2 years | TTL |
+| Bookings, payments, refunds, tickets | 7 years | Archive job to cold storage after 2 years (Phase 2) |
+| Sessions | 7 days idle | Better Auth / adapter |
+| PII minimization | 2 years after travel: drop `passengers.idNumber`, mask phone | Scheduled anonymization job (Phase 2, documented in `SECURITY.md`) |
+
+## 8. Schema versioning and migrations
+
+- Mongoose schemas are code; `schemaVersion` is stored on `bookings` so readers can branch during rolling deploys.
+- Index changes ship as explicit migration scripts (`db/migrations/<timestamp>_<name>.ts`) that use `createIndexes`/`collMod`; **no `autoIndex` in production**.
+- Expand → migrate → contract for breaking changes: add optional field, backfill in batches, switch reads, then remove.
+- Every migration is forward-only, idempotent, logged, and tested against a restored snapshot.
+
+## 9. Sizing (NFR-03 assumptions)
+
+| Collection | Rows/year | Notes |
+| --- | --- | --- |
+| trips | ~15k | 50/day × 300 days |
+| bookings | 400k | ~2.5 seats average |
+| bookingseats | 1M | |
+| payments | 450k | retries included |
+| tickets | 400k | |
+| auditlogs | 5M | TTL-bound |
+
+Working set fits in RAM at M10/M20. Read replicas are unnecessary in v1; the search path is two indexed queries plus an aggregation over a bounded seat set (< 600 seats/train).
