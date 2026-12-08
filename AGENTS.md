@@ -2,7 +2,7 @@
 
 Persistent instructions for every AI agent or engineer working in this repository.
 
-**Current state:** planning only. This repo contains `docs/` and this file. Do **not** scaffold applications, install dependencies or write feature code until the lead approves the plan (see `docs/IMPLEMENTATION_ROADMAP.md` Phase 0).
+**Current state:** planning only. This repository contains `docs/` and this file and is the architecture/documentation authority. The applications live in two independent repositories — `railway-express-tickets-client` and `railway-express-tickets-server` — and do not exist yet. Do **not** scaffold applications, install dependencies or write feature code until the lead approves the plan and the reconciliation decisions (see `docs/IMPLEMENTATION_ROADMAP.md` Phase 0 and `docs/DECISIONS.md` `OD-1`–`OD-7`).
 
 ---
 
@@ -10,18 +10,20 @@ Persistent instructions for every AI agent or engineer working in this repositor
 
 An online intercity railway ticket platform.
 
-- **Web:** Next.js 16 (App Router) — `apps/web`
-- **API:** Express 5 + TypeScript — `apps/api`
-- **DB:** MongoDB 7 replica set + Mongoose (domain) and Better Auth's native Mongo adapter (auth)
-- **Auth:** Better Auth 1.7 (mounted in the web app)
+- **Client:** Next.js 16 (App Router) + Better Auth React client — `railway-express-tickets-client`
+- **Server:** Express 5 + TypeScript + Better Auth server — `railway-express-tickets-server`
+- **DB:** MongoDB 7 replica set + Mongoose (domain) and Better Auth's native Mongo adapter (auth), server-side only
+- **Auth:** Better Auth 1.7 (single instance hosted in the Express API at `/api/auth/*`)
 - **Payments:** SSLCommerz V4 hosted checkout (BDT only)
-- **Contracts:** Zod schemas + inferred types in `packages/contracts`
-- **Monorepo:** npm workspaces
+- **Email:** Resend, server-side only
+- **Contracts:** Zod schemas owned by the server, distributed to the client as a versioned artefact (OD-1)
+- **Repositories:** two independent projects, no monorepo, no npm workspaces
 
 ## 2. Read before you code
 
 Read in this order, always:
 
+0. `docs/ARCHITECTURE_RECONCILIATION.md` — repository topology, auth placement, session sharing and the conflict register.
 1. `docs/PRD.md` — scope and non-goals. If a request is out of scope, say so.
 2. `docs/SRS.md` — behaviour, validation, error catalogue.
 3. `docs/SYSTEM_DESIGN.md` — architecture, module boundaries, flows.
@@ -55,9 +57,10 @@ If a task seems to require breaking an invariant, stop and ask.
 
 - Browser calls the API directly (`credentials: include`); server components forward the cookie. There is no privileged header that bypasses auth.
 - API layering: route → controller (HTTP) → service (rules, transactions) → repository (Mongoose) → model. Controllers never touch Mongo; services never read cookies; only repositories touch models.
-- Web never connects to MongoDB. All data goes through the REST API.
-- Shared shapes live in `packages/contracts`; never duplicate a request/response type in an app.
-- One Better Auth config: `packages/auth-config`. Changing auth options requires updating both consumers and the cookie contract test.
+- The client never connects to MongoDB and never receives `DATABASE_URL` or `BETTER_AUTH_SECRET`. All data and all session verification go through the REST API.
+- One Better Auth server instance, in the Express API (`toNodeHandler`, mounted at `/api/auth/*` **before** the JSON body parser, with CORS applied before it). The client uses `createAuthClient` only. Do not add a second auth server, JWT issuance or local cookie verification in Next.
+- Session checks in Next call the API (`/api/v1/me`) with the forwarded cookie; failures fail closed. `proxy.ts` only does optimistic cookie-presence redirects.
+- Contracts are owned by the server (`contracts/`) and consumed by the client through the versioned distribution mechanism chosen in `OD-1`; never duplicate a request/response type by hand.
 - New collection or index → update `docs/DATABASE_DESIGN.md` and add a migration script. No `autoIndex` in production.
 - No new infrastructure (Redis, queues, microservices, vector DBs) without an ADR. Jobs run in-process with a Mongo lease.
 
@@ -74,21 +77,26 @@ If a task seems to require breaking an invariant, stop and ask.
 
 ## 6. Verify before handing off
 
-After scaffold (Phase 0), the loop is:
+After scaffold (Phase 0), run the loop **in each repository that changed**:
 
 ```bash
-npm run lint
-npm run typecheck
-npm run test          # unit + integration
-npm run build
+# server
+cd railway-express-tickets-server
+npm run lint && npm run typecheck && npm run test && npm run build
+
+# client
+cd railway-express-tickets-client
+npm run lint && npm run typecheck && npm run test && npm run build
 ```
+
+There is no root workspace command. A cross-repository change is not done until both affected pipelines are green.
 
 Requirements for every change:
 
 - Tests added/updated; concurrency-sensitive changes prove the invariant against a real Mongo replica set.
-- Contract + OpenAPI updated if a request/response changed.
+- Contract + OpenAPI updated if a request/response changed; the client pins the new contract version when it consumes the change.
 - Docs updated when behaviour or decisions change (PRD/SRS/API/BL/DB/ADR).
-- No secrets in the diff; `.env.example` updated for new variables.
+- No secrets in the diff; `.env.example` updated for new variables in the affected repository.
 - Audit event emitted for every mutation.
 
 ## 7. Security checklist for every PR
@@ -107,8 +115,13 @@ Requirements for every change:
 | Trap | Reality |
 | --- | --- |
 | Next.js middleware | Next 16 calls it `proxy.ts` (`export function proxy`), and it must not be the auth layer. |
-| Better Auth + Mongoose | The Mongo adapter accepts a native `Db`/`MongoClient`, **not** Mongoose models. Transactions require `client` + a replica set. |
-| Better Auth cross-origin | Use `crossSubDomainCookies` with a shared parent domain, `trustedOrigins`, and Origin checks. The API's own routes are not CSRF-protected automatically. |
+| Better Auth placement | The **only** instance runs in the Express API. Next must not import the server auth instance, the Mongo adapter or `BETTER_AUTH_SECRET`. |
+| Better Auth + Express | Mount `toNodeHandler(auth)` at `/api/auth/*` **before** `express.json()` and after CORS; a body parser in front breaks auth. Express 5 wildcard syntax differs from Express 4. |
+| Better Auth + Mongoose | The Mongo adapter accepts a native `Db`/`MongoClient`, **not** Mongoose models. Transactions require `client` + a replica set. Never mix auth writes and domain writes in one transaction. |
+| Better Auth plugins | `nextCookies()` is Next-specific and must not be enabled in the API. `admin()` owns roles; `twoFactor()` is the MFA option. |
+| Better Auth cross-origin | Use `crossSubDomainCookies` with a shared parent domain, `trustedOrigins`, exact CORS, and Origin checks. The API's own routes are not CSRF-protected automatically. |
+| Next session checks | Next cannot verify the cookie locally. Call `/api/v1/me` with the forwarded cookie and fail closed on error/timeout. |
+| Contract drift | The client and server are separate repos. A schema change is not complete until the contract artefact is published or the OpenAPI diff is consumed; never copy types by hand. |
 | Mongo TTL | The TTL monitor runs roughly every 60 s. It is used only for idempotency keys and audit retention — never for booking availability or payment windows. |
 | Mongo transactions | Require a replica set. No HTTP calls inside a transaction. Retry `TransientTransactionError` once. |
 | SSLCommerz `tran_id` | Max 30 chars, unique; ours is `RX-{bookingId}-{attempt}` truncated. |
@@ -128,8 +141,9 @@ When asked for one of these, point to `docs/PRD.md §5.2` and require an ADR bef
 
 | Decision | Phase |
 | --- | --- |
+| Contract distribution (OD-1), user-ID representation (OD-2), auth indexes (OD-3), staging domain (OD-5), effort re-baseline (OD-7) | 0 |
 | Domain/cookie setup (D5) | 0 |
-| Email provider (D1), admin MFA vs IP allowlist (D2/D4) | 1 |
+| Resend sender domain (D1), admin MFA vs IP allowlist (D2/D4) | 1 |
 | Trip horizon 30 vs 60 days (D6) | 2 |
 | Refund fee policy (D3) | 4 |
 | Retention/legal review of ID numbers (D7) | 6 |

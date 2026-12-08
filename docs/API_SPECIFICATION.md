@@ -2,9 +2,9 @@
 
 **Status:** Draft for approval · **Version:** v1 · **Date:** 2026-12-08
 **Base URL:** `https://api.example.com/api/v1` · **Format:** JSON (`application/json`), UTF-8
-**Auth server:** `https://app.example.com/api/auth/*` (Better Auth)
+**Auth server:** `https://api.example.com/api/auth/*` (Better Auth, hosted in the Express API; not versioned under `/api/v1`)
 
-This document is the wire contract. Request bodies are validated by Zod schemas in `packages/contracts`; the OpenAPI 3.1 file is generated from those schemas in CI. If this document and the schemas disagree, the schemas win and this document is fixed in the same PR.
+This document is the wire contract. Request bodies are validated by Zod schemas owned by the server (`contracts/`); the OpenAPI 3.1 file is generated from those schemas in CI, and both are published as a versioned artefact consumed by the client. If this document and the schemas disagree, the schemas win and this document is fixed in the same PR.
 
 ---
 
@@ -18,7 +18,7 @@ This document is the wire contract. Request bodies are validated by Zod schemas 
 | Success envelope | `{ "data": …, "meta": … }` (`meta` optional) |
 | Error envelope | `{ "error": { "code", "message", "details"?, "requestId" } }` |
 | Request ID | Server returns `X-Request-Id`; clients may send their own |
-| Auth | HttpOnly session cookie (`better-auth.session_token`) on the parent domain; `credentials: include` |
+| Auth | HttpOnly session cookie (`better-auth.session_token`) set by `api.` on the parent domain; `credentials: include` |
 | CSRF | State-changing requests must carry an `Origin` matching the allowlist (and `Sec-Fetch-Site` when present) |
 | Versioning | URL path `/v1`; additive changes only; breaking changes require `/v2` with `Sunset` headers |
 | Content type | `application/json` except payment callbacks (`application/x-www-form-urlencoded`) and ticket PDF |
@@ -86,7 +86,7 @@ GET /bookings?limit=20&cursor=eyJjIjoiMjAyNi0xMi0wOCJ9
 | Auth endpoints | Better Auth defaults (sign-in 3 / 10 s) | IP + identifier |
 | IPN/callbacks | exempt from IP limits; signature + validation required | — |
 
-Limits return `429` with `Retry-After` seconds. Rate-limit counters are stored in MongoDB in v1 (shared across API replicas); an in-memory store is dev-only, and a Redis-compatible store requires an ADR.
+Limits return `429` with `Retry-After` seconds. Rate-limit counters must be shared across API replicas; the v1 store is MongoDB (collection/index pending `G-01`). An in-memory store is dev-only, and a Redis-compatible store requires an ADR.
 
 ---
 
@@ -390,7 +390,7 @@ Idempotent. Max range 60 days. Returns `{ created, skipped, trips[] }`.
 
 Common rules: `GET` list (cursor, `active?`), `GET :id`, `POST` create, `PATCH :id` update, `DELETE :id` soft-disable (409 when referenced by future trips/bookings). All mutations audited.
 
-User and role administration is **not** re-implemented here: it uses the Better Auth admin plugin endpoints (`/api/auth/admin/*`) from the web origin, with the same role checks and audit hooks.
+User and role administration is **not** re-implemented here: it uses the Better Auth admin plugin endpoints (`/api/auth/admin/*`) on the API host, called from the web origin with credentials, with the same role checks and audit hooks.
 
 | Resource | Path | Key fields |
 | --- | --- | --- |
@@ -457,8 +457,9 @@ Duplicate deliveries are expected and produce no state change. `value_a`/`value_
 
 ## 7. Contract governance
 
-- `packages/contracts` is the single source of truth for request/response shapes.
-- CI runs: schema unit tests, OpenAPI generation diff, and a consumer test that the web app can parse every documented example.
+- The server-owned `contracts/` schema set is the single source of truth for request/response shapes. The published artefact (private package and/or `openapi.json`) is what the client consumes and pins (`OD-1`).
+- CI runs: schema unit tests, OpenAPI generation diff, and a consumer test that the client can parse every documented example.
+- A contract change is not complete until the artefact is republished and the client pins the new version; breaking changes require a coordinated server-first rollout.
 - Response changes are additive only within `v1`. Removing/renaming a field requires `v2`.
 - Deprecations announce `Deprecation` + `Sunset` headers for at least 90 days.
 - Errors never include stack traces, SQL/Mongo internals, gateway credentials, or PII beyond the authenticated caller's own data.

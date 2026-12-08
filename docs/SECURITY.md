@@ -43,14 +43,16 @@
 
 ### 3.1 Configuration
 
-- `@better-auth/mongo-adapter` with the **native** MongoDB driver and the same database as the domain data. Mongoose is not supported by the adapter.
-- Plugins: `admin()` (roles, banning, session revocation), `nextCookies()` (last), optional `twoFactor()` for staff/admin, optional `bearer()` only if a native client is added later.
+- **One instance, in the Express API** (ADR-024): `@better-auth/mongo-adapter` on a native `MongoClient`, mounted with `toNodeHandler` at `/api/auth/*` before the JSON body parser. Next has no auth server, no adapter and no `BETTER_AUTH_SECRET`.
+- `BETTER_AUTH_URL` is the API origin (`https://api.<domain>`); the React client uses the same base URL.
+- Plugins: `admin()` (roles, banning, session revocation), optional `twoFactor()` for staff/admin, optional `bearer()` only for a documented preview/native fallback. `nextCookies()` is Next-specific and must not be enabled.
 - Roles: the admin plugin owns `user.role`; register custom roles (`passenger|counter_staff|admin`) through its access-control config with `defaultRole: "passenger"`. `phoneNumber` (optional) is an `additionalField`. Sign-up payloads never set a role.
 - Email + password enabled; Google OAuth optional. Email verification required for password reset, recommended for sign-in; **not** required to book in v1 (assumption A11).
 - Password policy: minimum 10 characters, checked against a breached-password list at sign-up; Better Auth's default hashing (scrypt) — confirm the algorithm in the installed version and pin it in tests.
 - Sessions: DB-backed, `expiresIn` 7 days, `updateAge` 1 day, `freshAge` 1 day. Admin sessions are not extended on read (shorter practical lifetime).
-- `advanced.crossSubDomainCookies: { enabled: true, domain: "<parent-domain>" }` so `app.` and `api.` share the session.
+- `advanced.crossSubDomainCookies: { enabled: true, domain: "<parent-domain>" }` so `app.` and `api.` share the session. Disabled in local development (host-only `localhost`).
 - `trustedOrigins` contains only `https://app.<domain>` (plus localhost in dev). No wildcards in production.
+- CORS runs before the auth mount, so browser calls to `/api/auth/*` (including `admin/*`) are covered by the same exact allowlist.
 
 ### 3.2 Staff and admin accounts
 
@@ -89,18 +91,21 @@ Enforcement:
 
 ## 5. Session verification across web and API
 
-- The Next app is the auth issuer (`/api/auth/*`) and sets the cookie on the parent domain.
-- The API builds the **same** Better Auth instance from `packages/auth-config` and calls `auth.api.getSession({ headers: req.headers })`. It does not trust any header for identity.
-- A contract test signs in through the web origin, reuses the cookie against the API, and asserts the same `userId`/`role` — this catches config drift.
-- If subdomains are impossible (e.g. preview environments on unrelated domains), use the official `bearer()` plugin or a same-origin BFF proxy; do **not** disable `SameSite` or CSRF checks.
+- The Express API is the auth issuer (`/api/auth/*`) and sets the cookie on the parent domain.
+- The API verifies every request with the same in-process instance (`auth.api.getSession({ headers })`) and attaches `{ userId, role, sessionId }`. It does not trust any header for identity.
+- Next never verifies the cookie locally. Server components call an API endpoint (`/api/v1/me`) with the forwarded cookie; `proxy.ts` only checks cookie presence for optimistic redirects. A failed or timed-out API call fails closed (guest/error), never "assume authenticated".
+- The client never receives `BETTER_AUTH_SECRET` or `DATABASE_URL`; there is no second auth instance to drift.
+- Tests: the server asserts Set-Cookie attributes (Domain, HttpOnly, Secure, SameSite, prefix) and that the cookie yields the same `userId`/`role`; the client Playwright suite signs in from the web origin against staging and exercises a protected page.
+- If subdomains are impossible (e.g. preview environments on unrelated domains), use the official `bearer()` plugin or a same-origin BFF proxy for that environment only; do **not** disable `SameSite` or CSRF checks in production.
 - Session revocation (logout, ban, password reset) takes effect on the next request because sessions are DB-backed.
 
 ## 6. CSRF and CORS
 
-- Cookies: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, parent `Domain`; `__Secure-` name prefix recommended (`__Host-` is incompatible with a parent domain).
-- CSRF model (Better Auth's documented approach): validate `Origin` against `trustedOrigins` **and** `Sec-Fetch-Site` on every state-changing request; SameSite=Lax is defense in depth, not the only control.
-- Better Auth protects its own endpoints. **Application routes are not covered automatically** — the API middleware must call the auth instance's trusted-origin check (e.g. `(await auth.$context).isTrustedOrigin(origin)`) and reject missing/invalid origins on `POST/PATCH/PUT/DELETE`.
-- CORS: explicit allowlist (`https://app.<domain>`), `credentials: true`, methods `GET,POST,PATCH,DELETE,OPTIONS`, allowed headers `Content-Type, Idempotency-Key, X-Request-Id`, `maxAge: 600`. No wildcard, no reflected origin.
+- Cookies: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, parent `Domain`; `__Secure-` name prefix recommended (`__Host-` is incompatible with a parent domain). Local development uses a host-only `localhost` cookie without `Secure`.
+- CSRF model: validate `Origin` against `trustedOrigins` **and** `Sec-Fetch-Site` on every state-changing request; SameSite=Lax is defense in depth, not the only control. `app.` → `api.` is same-site, so SameSite does not stop CSRF here.
+- Better Auth protects `/api/auth/*` with its own trusted-origin check. **Application routes are not covered automatically** — the API middleware must perform the trusted-origin check (e.g. `(await auth.$context).isTrustedOrigin(origin)`) and reject missing/invalid origins on `POST/PATCH/PUT/DELETE`.
+- Mount order: CORS → `/api/auth/*` handler → body parser → `/api/v1` auth/CSRF. Do not parse the body before the auth handler, and do not wrap auth routes in the API idempotency/validation middleware.
+- CORS: explicit allowlist (`https://app.<domain>`), `credentials: true`, methods `GET,POST,PATCH,DELETE,OPTIONS`, allowed headers `Content-Type, Idempotency-Key, X-Request-Id`, exposed headers `X-Request-Id, X-RateLimit-*, Retry-After`, `Vary: Origin`, `maxAge: 600`. No wildcard, no reflected origin. The allowlist covers `/api/auth/*` too.
 - Gateway callbacks are exempt from CSRF (no cookie), but are authenticated by signature + validation API.
 
 ## 7. Payment security (SSLCommerz)
@@ -198,6 +203,9 @@ Prepared actions:
 - [ ] ASVS L2 review of auth, booking, payment endpoints.
 - [ ] IDOR matrix and role tests green.
 - [ ] CSRF/origin tests green on every mutating route.
+- [ ] Auth cookie attributes verified (Domain, HttpOnly, Secure, SameSite, prefix) and the browser E2E from the web origin passes on staging.
+- [ ] Auth endpoints (`/api/auth/*`, including admin) are rate-limited and CORS-restricted.
+- [ ] Client bundle and env contain no `BETTER_AUTH_SECRET`, DB URI or gateway credential.
 - [ ] Gateway sandbox matrix: success, fail, cancel, duplicate IPN, late IPN, amount mismatch, bad signature.
 - [ ] Ticket tamper tests (payload, signature, seat list) fail correctly.
 - [ ] Rate limits verified under load.

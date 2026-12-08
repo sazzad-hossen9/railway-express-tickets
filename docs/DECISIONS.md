@@ -7,19 +7,23 @@ Decisions marked **[assumption]** depend on an unconfirmed product input (see `P
 
 ---
 
-## ADR-001 — Monorepo with npm workspaces
+## ADR-001 — Monorepo with npm workspaces — **Superseded by ADR-023**
 
+**Status:** Superseded 2026-12-08. Kept for history; do not implement.
 **Context:** Two deployables (Next web, Express API) share request schemas, error codes, money helpers and the auth factory. Separate repos caused drift in the team's previous project.
 **Decision:** One repository, npm workspaces: `apps/web`, `apps/api`, `packages/contracts`, `packages/auth-config`. One lockfile, one CI.
 **Consequences:** Atomic contract changes; a shared TypeScript base config; slightly larger CI. No Nx/Turborepo (no build graph need). Deploys remain independent per app.
+**Why superseded:** The project now requires two completely independent repositories (separate Git, `package.json`, lockfile, CI, environments). Contract drift is handled by a versioned artefact instead of workspaces.
 **Alternatives rejected:** Two repos (drift), Nx (overhead), single Next app with API routes (violates the required Express backend).
 **Revisit when:** Build times exceed ~10 min or a third deployable appears.
 
-## ADR-002 — Better Auth lives in Next; the API verifies with the same config factory
+## ADR-002 — Better Auth lives in Next; the API verifies with the same config factory — **Superseded by ADR-024**
 
+**Status:** Superseded 2026-12-08. Kept for history; do not implement.
 **Context:** Better Auth 1.7's official Next integration mounts `/api/auth/*` and manages sessions in MongoDB. The Express API still needs to authorize every request. The Mongo adapter is native-driver only (Mongoose unsupported), and the docs' documented cross-origin options are cross-subdomain cookies, `trustedOrigins`, and the bearer plugin.
 **Decision:** Next mounts Better Auth and issues parent-domain cookies. `packages/auth-config` exports one `createAuth()` used by both apps; the API builds its own instance solely for `auth.api.getSession({ headers })`. A CI contract test signs in on the web origin and replays the cookie against the API.
 **Consequences:** Single issuer, first-party cookies, no token minting. Two instances must never drift — enforced by the shared package and the contract test. The API needs `BETTER_AUTH_SECRET` and DB access.
+**Why superseded:** The confirmed architecture requires the single Better Auth instance to run in the Express API, with Next using only the React client. This removes the two-instance drift problem entirely.
 **Alternatives rejected:** Better Auth in Express with Next proxying (works, but goes against official Next guidance and complicates RSC sessions); BFF token exchange (custom crypto); bearer-in-localStorage (XSS exposure).
 **Revisit when:** Deployment cannot use a shared parent domain, or Better Auth publishes a first-class cross-service session verifier.
 
@@ -111,13 +115,13 @@ Decisions marked **[assumption]** depend on an unconfirmed product input (see `P
 **Alternatives rejected:** Full automation on day one (needs production IP registration, more failure modes).
 **Revisit when:** Refund volume exceeds ~20/day or the IP is allowlisted.
 
-## ADR-014 — Zod contracts + generated OpenAPI
+## ADR-014 — Zod contracts + generated OpenAPI, distributed as a versioned artefact
 
-**Context:** Two apps and two languages of truth (docs vs code) drift.
-**Decision:** `packages/contracts` defines Zod schemas; types are inferred; OpenAPI 3.1 is generated in CI and diffed. Docs examples are tested.
-**Consequences:** Single source for runtime validation and types; small generation step; schema changes are visible in review.
-**Alternatives rejected:** Hand-written OpenAPI (drifts), io-ts (less ergonomic), no runtime validation (unsafe).
-**Revisit when:** A non-TypeScript client needs code generation (OpenAPI is already there).
+**Context:** An app and a document are two languages of truth that drift. The client and server are now separate repositories, so a workspace package is not available.
+**Decision:** The **server repository** owns the Zod schemas under `contracts/`; types are inferred; OpenAPI 3.1 is generated in CI and diffed. The same release publishes a versioned contract artefact (private package and/or `openapi.json`) that the client pins. Docs examples are tested. The exact distribution mechanism is open decision `OD-1`.
+**Consequences:** Single source for runtime validation and types on the server; the client consumes a pinned version; schema changes are visible in review. Adds a publish/version step and requires coordinated rollout for breaking changes.
+**Alternatives rejected:** Hand-written OpenAPI (drifts), io-ts (less ergonomic), no runtime validation (unsafe), workspace package (not possible across repositories).
+**Revisit when:** A non-TypeScript client needs code generation (OpenAPI is already there), or the publish pipeline becomes a delivery bottleneck.
 
 ## ADR-015 — Next.js caching: CDN for public, `no-store` for authenticated
 
@@ -146,7 +150,7 @@ Decisions marked **[assumption]** depend on an unconfirmed product input (see `P
 ## ADR-018 — Email via outbox, best-effort
 
 **Context:** Confirmation email is important but must not block payment confirmation.
-**Decision:** Write an `emailoutbox` row in the confirmation transaction; a job sends with retries and backoff. Failures are visible, not fatal.
+**Decision:** Write an `emailoutbox` row in the confirmation transaction; a job sends with retries and backoff through **Resend**. Failures are visible, not fatal.
 **Consequences:** No lost confirmations due to provider outages; emails may arrive late; in-app ticket is always authoritative.
 **Alternatives rejected:** Synchronous send (latency, failure coupling), no email (poor UX).
 **Revisit when:** SMS/push is added (same outbox, new channel).
@@ -180,13 +184,29 @@ Decisions marked **[assumption]** depend on an unconfirmed product input (see `P
 **Context:** Before implementation, the five contested choices were reviewed against official docs and the product's integrity requirements: MongoDB, Better Auth, shadcn/ui, Vercel for the web tier, and separate client/server deployments.
 **Decision:** Retain all five with the guardrails below.
 - **MongoDB:** accepted (ADR-021); replica set required for transactions.
-- **Better Auth:** accepted (ADR-002); Mongo adapter is native-driver only; sessions verified in the API via the shared factory; admin plugin for roles.
+- **Better Auth:** accepted (ADR-024); the single instance runs in the Express API; the Mongo adapter is native-driver only; Next uses the React client only; admin plugin for roles.
 - **shadcn/ui:** accepted; components are vendored source, so upgrades are manual and must be reviewed, not blind-copied.
 - **Vercel (web):** accepted for the Next tier; it is not used for the Express API or long-running jobs. Cold starts and function duration are irrelevant because jobs run in the API process (ADR-011).
-- **Separate deployments:** accepted; the API has its own host, CORS allowlist, and health checks; the only shared surface is `packages/contracts` and the auth secret.
-**Consequences:** Each tier scales and fails independently; the cost is two deploy pipelines and a shared-domain cookie requirement (D5).
+- **Separate deployments:** accepted (ADR-023); the API has its own host, CORS allowlist, and health checks. The shared surface is the HTTP/OpenAPI contract plus the token signing keys, not a package or the auth secret; the auth secret exists only on the server.
+**Consequences:** Each tier scales and fails independently; the cost is two deploy pipelines, a versioned contract artefact and a shared-domain cookie requirement (D5).
 **Alternatives rejected:** Single monolith on one host (simpler deploys, couples scaling and failure domains); all-Vercel including the API (Express long-running jobs and Mongo connections fit poorly).
 **Revisit when:** Operational overhead of two pipelines outweighs the isolation benefit, or either tier's platform limits are hit.
+
+## ADR-023 — Two independent repositories
+
+**Context:** The project requires two deployables with separate Git repositories, dependency graphs, CI pipelines, environment variables and release cadences. The previous monorepo decision (ADR-001) bundled them, but the client and server teams/owners now want independent history and deployment.
+**Decision:** Maintain `railway-express-tickets-client` (Next.js) and `railway-express-tickets-server` (Express) as independent Git repositories. Each has its own `package.json`, lockfile, TypeScript/ESLint config, `.env.example`, CI and deployment. No npm workspaces, no local workspace packages, no shared lockfile. The existing `railway-express-tickets` repository remains the planning/documentation authority unless `OD-6` changes it.
+**Consequences:** Independent releases and failure domains; duplicated tooling configuration; contract changes require an explicit versioned release (ADR-014, OD-1). The client must never receive server secrets.
+**Alternatives rejected:** Monorepo (ADR-001, rejected by the confirmed decision), git submodules (poor DX), copying shared code (drift).
+**Revisit when:** Coordination overhead or duplicated tooling becomes the dominant delivery cost, or a third application appears.
+
+## ADR-024 — Better Auth is hosted in the Express API
+
+**Context:** Better Auth must be the only authentication system. It supports an official Express/Node integration (`toNodeHandler`) and a React client. Hosting it in Next (ADR-002) required two config instances and a shared package, and left the API as a verifier of someone else's cookie. The confirmed architecture makes the API the single issuer and verifier.
+**Decision:** Run exactly one Better Auth server instance in the Express API. Mount it at `/api/auth/*` with `toNodeHandler`, **before** the JSON body parser and with CORS applied before it. Use the official MongoDB adapter on a native `MongoClient`; use Mongoose only for domain data. The client uses `createAuthClient` from `better-auth/react` and never imports the server instance or the auth secret. Session checks in the API use `auth.api.getSession({ headers })`; Next server components check identity by calling an API endpoint (`/api/v1/me`) with the forwarded cookie. `nextCookies()` is not used. `trustedOrigins` contains the client origin(s); the cookie is issued on the shared parent domain.
+**Consequences:** One issuer and one verification implementation; the auth secret exists only on the server; Next has no auth server, no DB driver and no local session verification. Protected pages depend on API availability and must fail closed. Auth endpoints, including admin plugin routes, are part of the API's public security surface (CORS, rate limits, MFA decision). Preview deployments need a shared parent domain or a documented fallback.
+**Alternatives rejected:** Next-hosted auth (ADR-002, superseded), BFF token exchange (custom crypto), bearer tokens in local storage (XSS exposure).
+**Revisit when:** Better Auth publishes a first-class multi-service session verifier, or API-hosted auth becomes an availability bottleneck.
 
 ---
 
@@ -199,12 +219,12 @@ Decisions marked **[assumption]** depend on an unconfirmed product input (see `P
 | A3 | Static coach composition | 004 | Dynamic composition |
 | A4 | SSLCommerz in BDT | 008 | Gateway change |
 | A5 | Settlement out of scope | 009 | Reconciliation requirement |
-| A6 | Email provider available | 018 | Provider selection |
+| A6 | Resend available for transactional email; sender domain verifiable | 018 | Provider outage or deliverability failure |
 | A7 | Manual refunds | 013 | Refund volume/IP allowlist |
 | A8 | Fixed fares | — | Dynamic pricing |
-| A9 | Staff authenticate via Better Auth | 002 | Separate staff IdP |
+| A9 | Staff authenticate via Better Auth | 024 | Separate staff IdP |
 | A10 | Single region | 016 | 99.9% target |
-| A11 | Email verification not required to book | 002 | Fraud/contactability issues |
+| A11 | Email verification not required to book | 024 | Fraud/contactability issues |
 | A12 | No pre-checkout seat hold; reservation starts at booking creation | 020 | Selection loss harms conversion |
 | A13 | MongoDB selected on team familiarity | 021 | Integrity incident or reporting need |
 
@@ -212,10 +232,43 @@ Decisions marked **[assumption]** depend on an unconfirmed product input (see `P
 
 | ID | Decision | Needed by |
 | --- | --- | --- |
-| D1 | Email provider and sender domain | Phase 1 |
+| D1 | Resend sender domain, plan and data region (provider fixed: Resend) | Phase 1 |
 | D2 | Admin MFA vs IP allowlist | Phase 1 |
 | D3 | Refund fee policy (who absorbs the gateway fee) | Phase 4 |
 | D4 | Whether staff accounts need MFA in v1 | Phase 1 |
 | D5 | Final parent domain and cookie prefix | Phase 0 |
 | D6 | Trip horizon (30 vs 60 days) | Phase 2 |
 | D7 | Retention/legal review of ID numbers | Phase 6 |
+
+**D1 note:** the provider half was closed on 2026-12-08 — **Resend** is confirmed. Only the sender domain, plan and data-region details remain open.
+
+### Decisions added by the two-repository reconciliation
+
+These IDs are deliberately non-numeric (`OD-`) so the existing `D1`–`D7` numbering is not disturbed. They must close before Sprint 1 starts.
+
+| ID | Decision | Needed by | Default if not closed |
+| --- | --- | --- | --- |
+| OD-1 | ~~Contract distribution~~ — **closed 2026-12-08:** versioned private package (see below) | T-0103, client build | — |
+| OD-2 | Better Auth user ID representation (`ObjectId` vs hex string) in domain records | T-0204, all ownership checks | Follow the installed adapter, convert once at the boundary |
+| OD-3 | Auth index ownership in production (adapter startup vs explicit migration) | T-0105, first deploy | Explicit migration step, verified on `/health/ready` |
+| OD-4 | Next session-check endpoint (`/api/v1/me` vs `/api/auth/get-session`) | T-0206 | `/api/v1/me` (one hop, includes role) |
+| OD-5 | Staging/preview domain strategy for cookie tests | T-0109, T-0205 | Custom staging subdomains, never `*.vercel.app` for auth E2E |
+| OD-6 | Role of the `railway-express-tickets` documentation repository | Repo creation | Keep as planning/docs authority; both app repos link to it |
+| OD-7 | Effort re-baseline for the two-repo split | Sprint 1 approval | +1.0 to +1.5 pd over the 48 pd baseline |
+
+#### OD-1 — closed: versioned private contract package
+
+**Decision (2026-12-08):** The server repository publishes a versioned private package named `@railway-express/contracts`. The client pins an exact version.
+
+- **Contents:** Zod request/response schemas, inferred TypeScript types, the `AppError` code enum, money helpers, cursor-pagination helpers. No Mongoose types, no server-only logic, no secrets.
+- **Trigger:** a release tag in `railway-express-tickets-server`; CI builds the package and the generated `openapi.json` from the same commit and publishes both.
+- **Versioning:** independent semver, not tied to `/api/v1`. Adding optional fields is a minor bump; removing or renaming a field is a major bump and requires a server-first rollout with a deprecation window.
+- **Consumption:** the client pins the exact version and lets Renovate propose upgrades. A major mismatch fails client CI.
+- **Fallback:** if a private registry is unavailable, publish `openapi.json` only and generate client types with `openapi-typescript`; record the switch as an amendment, not a silent deviation.
+- **Source of truth:** the server `contracts/` source wins over `API_SPECIFICATION.md`; disagreements are fixed in the same PR.
+
+This closes `OD-1`. `T-0103` implements it.
+
+#### OD note — open decisions
+
+`OD-2`–`OD-7` remain open. Sprint 1 stays on hold until `D5`, `D1` (sender domain), `D2`/`D4`, `G-01`, `OD-2`, `OD-3`, `OD-5` and `OD-7` are closed. `OD-4` and `OD-6` have recorded defaults and may be confirmed at Sprint 1 planning.

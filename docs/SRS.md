@@ -197,7 +197,7 @@ This SRS makes the MVP in `PRD.md` §5 testable. It defines actors, use cases, d
 | `Idempotency-Key` | 8–64 chars `[A-Za-z0-9_-]`; required on `POST /bookings` and refunds |
 | `page.limit` | 1–50, default 20 |
 
-All bodies are parsed with Zod schemas in `packages/contracts`; unknown keys are stripped; invalid payloads fail with `400 VALIDATION_ERROR` listing `path` and `message`.
+All bodies are parsed with Zod schemas from the server-owned `contracts/` set (published to the client as a versioned artefact); unknown keys are stripped; invalid payloads fail with `400 VALIDATION_ERROR` listing `path` and `message`.
 
 ## 8. Error catalogue
 

@@ -332,7 +332,7 @@ Indexes: `{status:1, nextAttemptAt:1}`; `{createdAt:-1}`.
 
 ## 5. Authentication collections (Better Auth)
 
-Better Auth uses the **native MongoDB driver**; Mongoose is not supported by `@better-auth/mongo-adapter`. The adapter shares the database but not the Mongoose connection.
+Better Auth uses the **native MongoDB driver**; Mongoose is not supported by `@better-auth/mongo-adapter`. The single auth instance runs **inside the Express server** (ADR-024) and opens its own `MongoClient`. It shares the database but not the Mongoose connection. The client has no driver, no database URI and no auth secret.
 
 | Collection | Purpose | Notes |
 | --- | --- | --- |
@@ -343,9 +343,12 @@ Better Auth uses the **native MongoDB driver**; Mongoose is not supported by `@b
 | `rateLimit` | Better Auth rate limiting | only if `storage: "database"` |
 
 Rules:
-- The domain `bookings.userId` references Better Auth's `user._id` string. Never join across adapters in the request path; copy the minimal contact data into the booking.
+- Two drivers, one database, one owner: Mongoose for domain collections, native client for auth collections. Never mix an auth call and a domain write in one transaction; provisioning creates the auth user, then writes the domain audit/profile, and compensates on failure.
+- The domain `bookings.userId` references Better Auth's user ID. The adapter's ID representation (`ObjectId` vs hex string) must be confirmed against the installed version (`OD-2`); pick one representation, document it, and convert only at the boundary. Do not mix types across collections.
+- Never join across adapters in the request path; copy the minimal contact data into the booking.
 - `role` is assigned server-side and can only be changed through the admin plugin or a seed script; it is never accepted from client input.
 - Passengers cannot sign up as staff/admin; staff accounts are created by an admin (`auth.api.createUser`).
+- Auth indexes are owned by Better Auth or by an explicit migration/startup step (`OD-3`), not by Mongoose. Production keeps `autoIndex: false` for domain models.
 
 ## 6. Transactions
 
@@ -375,6 +378,7 @@ Rules: reads inside a transaction use the session; no external HTTP calls inside
 
 - Mongoose schemas are code; `schemaVersion` is stored on `bookings` so readers can branch during rolling deploys.
 - Index changes ship as explicit migration scripts (`db/migrations/<timestamp>_<name>.ts`) that use `createIndexes`/`collMod`; **no `autoIndex` in production**.
+- Auth collection indexes follow `OD-3`: either the adapter creates them at startup or a migration does. The deploy runbook verifies session lookup and uniqueness before traffic.
 - Expand → migrate → contract for breaking changes: add optional field, backfill in batches, switch reads, then remove.
 - Every migration is forward-only, idempotent, logged, and tested against a restored snapshot.
 

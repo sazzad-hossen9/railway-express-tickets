@@ -25,7 +25,7 @@
 | Security | ZAP baseline, authz matrix, dependency audit | continuous | Nightly + pre-release |
 | Accessibility | axe-core in Playwright | all public/checkout pages | Every PR |
 
-Coverage targets (guideline, not a gate): 90% lines in `booking`, `payment`, `ticket` services; 80% overall in `apps/api/src`; 70% in `apps/web` (server logic + hooks).
+Coverage targets (guideline, not a gate): 90% lines in the server `booking`, `payment`, `ticket` modules; 80% overall in `railway-express-tickets-server/src`; 70% in `railway-express-tickets-client` (server logic + hooks). Each repository reports its own coverage; no combined report is required.
 
 ## 3. Test environments
 
@@ -55,9 +55,9 @@ Rules: each worker gets `railway_express_test_<workerId>`; teardown drops it; no
 
 ## 5. Contract tests
 
-- `packages/contracts` schemas are the source of truth. Tests assert every documented example in `API_SPECIFICATION.md` parses.
-- CI generates OpenAPI 3.1 from Zod and fails on an uncommitted diff.
-- A "consumer" test suite runs the web client's API layer against recorded API responses (MSW) to catch breaking shape changes.
+- The server-owned `contracts/` schemas are the source of truth. Server tests assert every documented example in `API_SPECIFICATION.md` parses.
+- CI generates OpenAPI 3.1 from Zod and fails on an uncommitted diff; the release publishes the artefact (`OD-1`).
+- A client "consumer" test suite runs the API layer against recorded responses (MSW) using the pinned contract version, to catch breaking shape changes.
 - Error catalogue parity test: every `code` in the spec exists in the shared enum and vice versa.
 - Role/permission matrix test: each route declares `auth` metadata; the test asserts it matches `SECURITY.md` §4.
 
@@ -111,9 +111,11 @@ For every protected endpoint, assert: unauthenticated → 401; wrong role → 40
 
 ### 6.5 Session sharing
 
-- Sign in on the web app against a staging-like setup; replay the cookie against the API; assert identity and role.
+- **Server contract test:** sign in against the API, assert the `Set-Cookie` attributes (`Domain`, `HttpOnly`, `Secure`, `SameSite`, prefix) and that the same cookie returns the same `userId`/`role` from `getSession` and `/me`.
+- **Client E2E (staging):** sign in from the web origin, navigate to a protected page, and call a protected API route; the API must accept the API-issued cookie.
 - Banned user with a live cookie → 401 immediately.
 - Expired/revoked session → 401.
+- API unavailable during a protected page render → fail closed (no authenticated content).
 
 ## 7. End-to-end (Playwright)
 

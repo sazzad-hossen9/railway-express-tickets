@@ -1,0 +1,4 @@
+# Archives and local dumps are never part of the documentation source of truth.
+*.zip
+*.7z
+*.tar.gz

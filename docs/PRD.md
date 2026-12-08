@@ -217,7 +217,7 @@ Full rules, state machines and edge cases live in `BUSINESS_LOGIC.md`.
 | A3 | Seat numbers are static per train/coach; no dynamic coach composition | Would need per-trip seat materialization |
 | A4 | SSLCommerz merchant account in BDT with IPN configured | Different gateway changes payment module only |
 | A5 | Payment settles synchronously from the platform's perspective (validation confirms success); settlement/payout is out of scope | Reconciliation design needed |
-| A6 | Email provider available (transactional email, e.g. Resend/SES) | Confirmation becomes in-app only |
+| A6 | Resend is available for transactional email; sender domain can be verified | Confirmation becomes in-app only |
 | A7 | Refunds are manual in v1, executed in the gateway dashboard | Automated refunds pull Phase 2 work forward |
 | A8 | Fares are fixed per segment/class, no dynamic pricing | Pricing engine required |
 | A9 | Counter staff authenticate like passengers with a `counter_staff` role | A separate internal IdP would be required |
@@ -249,5 +249,5 @@ Full rules, state machines and edge cases live in `BUSINESS_LOGIC.md`.
 | Q1 | Confirm single-operator assumption and whether staff/counter sales are needed in v1 | Roles, payment scope |
 | Q2 | Confirm 24 h cancellation cut-off and refund fee policy | BR-05, refund UI |
 | Q3 | Confirm schedule horizon (30 days) and whether advance booking beyond it is required | Trip generation |
-| Q4 | Confirm email provider and sender domain | FR-50 |
+| Q4 | Confirm Resend sender domain and plan (provider resolved: Resend) | FR-50 |
 | Q5 | Confirm whether ID number is mandatory for travel (legal requirement) | Passenger schema |
