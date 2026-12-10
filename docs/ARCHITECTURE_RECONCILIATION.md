@@ -415,7 +415,7 @@ Approved and executed in the 2026-12-08 reconciliation:
 2. `OD-1` (contracts) is closed. `OD-2`–`OD-7` are recorded in `DECISIONS.md` and still need answers before Sprint 1, together with D5, the Resend sender domain, D2/D4 and `G-01`.
 3. The existing documents listed in §13 were updated in one change.
 4. Creating the two repositories and scaffolding remains a **separate, explicitly approved step**. No code exists.
-5. The planning files are still uncommitted; commit them before scaffolding.
+5. Committed as `652eb0a`; `docs.zip` is untracked and archive types are ignored.
 
 No dependency was installed and no application code was written.
 
