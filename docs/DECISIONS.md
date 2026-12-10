@@ -233,14 +233,16 @@ Decisions marked **[assumption]** depend on an unconfirmed product input (see `P
 | ID | Decision | Needed by |
 | --- | --- | --- |
 | D1 | Resend sender domain, plan and data region (provider fixed: Resend) | Phase 1 |
-| D2 | Admin MFA vs IP allowlist | Phase 1 |
+| D2 | ~~Admin MFA vs IP allowlist~~ — **closed 2026-12-10:** TOTP for admin | Phase 1 |
 | D3 | Refund fee policy (who absorbs the gateway fee) | Phase 4 |
-| D4 | Whether staff accounts need MFA in v1 | Phase 1 |
-| D5 | Final parent domain and cookie prefix | Phase 0 |
+| D4 | ~~Whether staff accounts need MFA in v1~~ — **closed 2026-12-10:** recommended, not enforced | Phase 1 |
+| D5 | ~~Final parent domain and cookie prefix~~ — **closed 2026-12-10:** placeholder `example.com`, `app.`/`api.`, `__Secure-` | Phase 0 |
 | D6 | Trip horizon (30 vs 60 days) | Phase 2 |
 | D7 | Retention/legal review of ID numbers | Phase 6 |
 
 **D1 note:** the provider half was closed on 2026-12-08 — **Resend** is confirmed. Only the sender domain, plan and data-region details remain open.
+
+**D5 note:** `example.com` is a deliberate placeholder. Swap it for the registered domain in one edit before the first staging deploy; nothing else in the design depends on the literal string.
 
 ### Decisions added by the two-repository reconciliation
 
@@ -250,11 +252,11 @@ These IDs are deliberately non-numeric (`OD-`) so the existing `D1`–`D7` numbe
 | --- | --- | --- | --- |
 | OD-1 | ~~Contract distribution~~ — **closed 2026-12-08:** versioned private package (see below) | T-0103, client build | — |
 | OD-2 | Better Auth user ID representation (`ObjectId` vs hex string) in domain records | T-0204, all ownership checks | Follow the installed adapter, convert once at the boundary |
-| OD-3 | Auth index ownership in production (adapter startup vs explicit migration) | T-0105, first deploy | Explicit migration step, verified on `/health/ready` |
+| OD-3 | ~~Auth index ownership in production~~ — **closed 2026-12-10:** explicit migration step (see below) | T-0105, first deploy | — |
 | OD-4 | Next session-check endpoint (`/api/v1/me` vs `/api/auth/get-session`) | T-0206 | `/api/v1/me` (one hop, includes role) |
-| OD-5 | Staging/preview domain strategy for cookie tests | T-0109, T-0205 | Custom staging subdomains, never `*.vercel.app` for auth E2E |
+| OD-5 | ~~Staging/preview domain strategy~~ — **closed 2026-12-10:** previews + bearer fallback (see below) | T-0109, T-0205 | — |
 | OD-6 | Role of the `railway-express-tickets` documentation repository | Repo creation | Keep as planning/docs authority; both app repos link to it |
-| OD-7 | Effort re-baseline for the two-repo split | Sprint 1 approval | +1.0 to +1.5 pd over the 48 pd baseline |
+| OD-7 | ~~Effort re-baseline for the two-repo split~~ — **closed 2026-12-10:** +1.0 pd, total 49.0 pd | Sprint 1 approval | — |
 
 #### OD-1 — closed: versioned private contract package
 
@@ -269,6 +271,34 @@ These IDs are deliberately non-numeric (`OD-`) so the existing `D1`–`D7` numbe
 
 This closes `OD-1`. `T-0103` implements it.
 
-#### OD note — open decisions
+#### OD-3 — closed: auth indexes are owned by an explicit migration
 
-`OD-2`–`OD-7` remain open. Sprint 1 stays on hold until `D5`, `D1` (sender domain), `D2`/`D4`, `G-01`, `OD-2`, `OD-3`, `OD-5` and `OD-7` are closed. `OD-4` and `OD-6` have recorded defaults and may be confirmed at Sprint 1 planning.
+**Decision (2026-12-10):** Better Auth's collections are indexed by versioned migration scripts in `railway-express-tickets-server/migrations/`, alongside the domain indexes. The adapter's automatic creation is treated as a development convenience only.
+
+- `/health/ready` asserts that `session` has its expected indexes before the instance reports ready.
+- Production keeps `autoIndex: false` for Mongoose models; the migration is the single index owner.
+- A missing index is a deploy failure, not a slow query discovered later.
+- `T-0105` and the deploy runbook implement and verify this.
+
+#### OD-5 — closed: previews use the bearer fallback
+
+**Decision (2026-12-10):** Client preview on Vercel, API preview on a separate container host. Because those hosts do not share a registrable domain, preview authentication uses Better Auth's official `bearer()` plugin, enabled only when `PREVIEW_AUTH_MODE=bearer`.
+
+- Production never enables `bearer()`; a boot assertion rejects that combination.
+- Preview auth is a convenience for review, **not** proof of the production cookie flow.
+- The parent-domain cookie is proven by a signed go-live gate in `T-1101` on the real domain (`__Secure-`, `HttpOnly`, `Secure`, `SameSite=Lax`).
+- Residual risk R-05 stays open until that gate passes; the mitigation is recorded rather than removed.
+
+#### OD-7 — closed: +1.0 pd
+
+**Decision (2026-12-10):** The plan total moves from 48.0 pd to **49.0 pd**: `T-0102` 0.75 → 1.25 pd (two scaffolds) and `T-0108` 0.5 → 1.0 pd (two pipelines, contract publication). Phase 0 becomes 6 pd and Sprint 1 becomes 6.0 pd. The +1.5 pd option was not needed because previews no longer require custom staging subdomains (`OD-5`).
+
+#### D2 / D4 / D5 — closed
+
+- **D2:** TOTP (`twoFactor()`) for `admin` accounts. An IP allowlist is defence in depth, not the primary control.
+- **D4:** TOTP is recommended for `counter_staff` but not enforced in v1; staff accounts remain admin-provisioned and rate-limited.
+- **D5:** parent domain `example.com` (placeholder), hosts `app.` and `api.`, cookie prefix `__Secure-` in production. Local development stays host-only on `localhost` without `Secure`.
+
+#### OD note — remaining open decisions
+
+Still open: `D1` (Resend sender domain — needs the real domain), `D3` (refund fee), `D6` (trip horizon), `D7` (ID retention), `G-01` (shared rate-limit store), plus `OD-2` (auth user ID type, confirmed empirically once the adapter is installed) and `OD-4`/`OD-6` (recorded defaults, confirmed at Sprint 1 planning). Sprint 1 no longer waits on `D5`, `OD-1`, `OD-3`, `OD-5` or `OD-7`.

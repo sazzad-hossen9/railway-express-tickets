@@ -45,7 +45,7 @@
 
 - **One instance, in the Express API** (ADR-024): `@better-auth/mongo-adapter` on a native `MongoClient`, mounted with `toNodeHandler` at `/api/auth/*` before the JSON body parser. Next has no auth server, no adapter and no `BETTER_AUTH_SECRET`.
 - `BETTER_AUTH_URL` is the API origin (`https://api.<domain>`); the React client uses the same base URL.
-- Plugins: `admin()` (roles, banning, session revocation), optional `twoFactor()` for staff/admin, optional `bearer()` only for a documented preview/native fallback. `nextCookies()` is Next-specific and must not be enabled.
+- Plugins: `admin()` (roles, banning, session revocation), `twoFactor()` (TOTP for admin; recommended for staff), and `bearer()` **only** when `PREVIEW_AUTH_MODE=bearer` in a preview environment. `nextCookies()` is Next-specific and must not be enabled.
 - Roles: the admin plugin owns `user.role`; register custom roles (`passenger|counter_staff|admin`) through its access-control config with `defaultRole: "passenger"`. `phoneNumber` (optional) is an `additionalField`. Sign-up payloads never set a role.
 - Email + password enabled; Google OAuth optional. Email verification required for password reset, recommended for sign-in; **not** required to book in v1 (assumption A11).
 - Password policy: minimum 10 characters, checked against a breached-password list at sign-up; Better Auth's default hashing (scrypt) — confirm the algorithm in the installed version and pin it in tests.
@@ -95,8 +95,8 @@ Enforcement:
 - The API verifies every request with the same in-process instance (`auth.api.getSession({ headers })`) and attaches `{ userId, role, sessionId }`. It does not trust any header for identity.
 - Next never verifies the cookie locally. Server components call an API endpoint (`/api/v1/me`) with the forwarded cookie; `proxy.ts` only checks cookie presence for optimistic redirects. A failed or timed-out API call fails closed (guest/error), never "assume authenticated".
 - The client never receives `BETTER_AUTH_SECRET` or `DATABASE_URL`; there is no second auth instance to drift.
-- Tests: the server asserts Set-Cookie attributes (Domain, HttpOnly, Secure, SameSite, prefix) and that the cookie yields the same `userId`/`role`; the client Playwright suite signs in from the web origin against staging and exercises a protected page.
-- If subdomains are impossible (e.g. preview environments on unrelated domains), use the official `bearer()` plugin or a same-origin BFF proxy for that environment only; do **not** disable `SameSite` or CSRF checks in production.
+- Tests: the server asserts Set-Cookie attributes (Domain, HttpOnly, Secure, SameSite, prefix) and that the cookie yields the same `userId`/`role`; the client Playwright suite signs in from the web origin against a localhost staging pair and exercises a protected page. The production parent-domain cookie is verified by the `T-1101` go-live gate.
+- Preview deployments on unrelated hosts use the official `bearer()` plugin in a preview-only mode (`PREVIEW_AUTH_MODE=bearer`), which a boot assertion refuses in production. Do **not** disable `SameSite` or CSRF checks, and do not treat preview auth as proof of the production cookie flow.
 - Session revocation (logout, ban, password reset) takes effect on the next request because sessions are DB-backed.
 
 ## 6. CSRF and CORS
@@ -203,7 +203,7 @@ Prepared actions:
 - [ ] ASVS L2 review of auth, booking, payment endpoints.
 - [ ] IDOR matrix and role tests green.
 - [ ] CSRF/origin tests green on every mutating route.
-- [ ] Auth cookie attributes verified (Domain, HttpOnly, Secure, SameSite, prefix) and the browser E2E from the web origin passes on staging.
+- [ ] Auth cookie attributes verified (Domain, HttpOnly, Secure, SameSite, prefix) and the browser E2E from the web origin passes; the production parent-domain cookie gate (`T-1101`) is signed.
 - [ ] Auth endpoints (`/api/auth/*`, including admin) are rate-limited and CORS-restricted.
 - [ ] Client bundle and env contain no `BETTER_AUTH_SECRET`, DB URI or gateway credential.
 - [ ] Gateway sandbox matrix: success, fail, cancel, duplicate IPN, late IPN, amount mismatch, bad signature.

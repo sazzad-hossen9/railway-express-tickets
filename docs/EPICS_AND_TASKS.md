@@ -1,6 +1,6 @@
 # Epics and Tasks — Railway Express
 
-**Status:** Draft for approval · **Version:** 1.1 (two-repository reconciliation) · **Date:** 2026-12-08
+**Status:** Draft for approval · **Version:** 1.2 (decisions closed, 49 pd) · **Date:** 2026-12-10
 **Derived from:** `PRD.md`, `SRS.md`, `SYSTEM_DESIGN.md`, `DATABASE_DESIGN.md`, `API_SPECIFICATION.md`, `BUSINESS_LOGIC.md`, `SECURITY.md`, `TESTING.md`, `IMPLEMENTATION_ROADMAP.md`, `DECISIONS.md`
 **Companion docs:** `SPRINT_PLAN.md` (when), `DEPENDENCY_MAP.md` (order and blockers)
 
@@ -28,7 +28,7 @@ This is the **work breakdown** of the MVP described in `docs/`. It does not add 
 ### 1.2 Estimation rules
 
 - Estimates are **task effort for one engineer**, including tests for that task but excluding review time and waiting on external accounts.
-- Epic totals sum to **48 pd**, matching the pre-reconciliation `IMPLEMENTATION_ROADMAP.md` baseline. The two-repository split is expected to add **1.0–1.5 pd** (`OD-7`); those estimates are provisional and must be re-baselined before Sprint 1, not absorbed silently.
+- Epic totals sum to **49 pd**: the pre-reconciliation baseline was 48 pd, and `OD-7` added **+1.0 pd** for the second repository and its CI (T-0102 +0.5, T-0108 +0.5). The figures now match `IMPLEMENTATION_ROADMAP.md` and `SPRINT_PLAN.md`.
 - Re-estimate at sprint planning; an estimate change must not change scope silently. If a task grows beyond ~2 pd, split it and add the new ID here first.
 - Anything marked **blocked** must not be started; see `DEPENDENCY_MAP.md` and §9.
 
@@ -55,7 +55,7 @@ Epic-level Definition of Done adds the outcome listed under each epic.
 
 | Epic | Title | Roadmap phase | Milestone | Tasks | Effort |
 | --- | --- | --- | --- | --- | --- |
-| EP-01 | Engineering Foundations & Platform | 0 | M0 | 9 | 5.0 pd |
+| EP-01 | Engineering Foundations & Platform | 0 | M0 | 9 | 6.0 pd |
 | EP-02 | Identity, Authentication & Authorization | 1 | M0/M1 | 9 | 5.0 pd |
 | EP-03 | Catalogue & Fare Management | 2 | M1 | 5 | 5.0 pd |
 | EP-04 | Search & Trip Discovery | 2 | M1 | 3 | 3.0 pd |
@@ -66,7 +66,7 @@ Epic-level Definition of Done adds the outcome listed under each epic.
 | EP-09 | Transactional Notifications | 5 | M4 | 3 | 1.0 pd |
 | EP-10 | Security, Observability & Accessibility Hardening | 6 | M5 | 9 | 5.0 pd |
 | EP-11 | Deployment, Operations & Launch | 7 | M6 | 6 | 4.0 pd |
-| **Total** | | | | **68** | **48.0 pd** |
+| **Total** | | | | **68** | **49.0 pd** |
 
 > The epic-to-phase mapping mirrors the roadmap. EP-03 + EP-04 together are Phase 2; EP-07 + EP-08 + EP-09 together are Phase 5. No phase is split across sprints in a way that delays its milestone.
 
@@ -74,7 +74,7 @@ Epic-level Definition of Done adds the outcome listed under each epic.
 
 ## 3. EP-01 — Engineering Foundations & Platform
 
-**Roadmap phase:** 0 · **Milestone:** M0 (shell deployed) · **Effort:** 5.0 pd
+**Roadmap phase:** 0 · **Milestone:** M0 (shell deployed) · **Effort:** 6.0 pd
 **Workstreams:** Platform, DB, TEST, OPS, DOCS
 
 ### 3.1 Description and business value
@@ -97,13 +97,13 @@ Related decisions: `ADR-014`, `ADR-023`, `ADR-024`; closed `OD-1`; open decision
 | ID | Task | Workstream | Priority | Effort | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | T-0101 | Close blocking decisions and approve the plan | DOCS | High | 0.5 pd | — |
-| T-0102 | Scaffold client and server repositories | Platform | High | 0.75 pd | — |
+| T-0102 | Scaffold client and server repositories | Platform | High | 1.25 pd | — |
 | T-0103 | Contracts foundation and publish pipeline | BE | High | 0.5 pd | T-0102 |
 | T-0104 | Server Better Auth foundation | AUTH | High | 0.5 pd | T-0102 |
 | T-0105 | API skeleton (app factory, env, Mongo, health, errors, logging) | BE | High | 1.0 pd | T-0102, T-0103 |
 | T-0106 | Client skeleton (App Router, UI base, API/auth clients) | FE | High | 0.5 pd | T-0102, T-0103 |
 | T-0107 | Local infrastructure (Mongo replica set, env example) | OPS | High | 0.5 pd | T-0102 |
-| T-0108 | CI pipeline and branch protection | OPS | High | 0.5 pd | T-0102, T-0105, T-0106 |
+| T-0108 | CI pipeline and branch protection | OPS | High | 1.0 pd | T-0102, T-0105, T-0106 |
 | T-0109 | Dev and preview environments | OPS | High | 0.25 pd | T-0101, T-0105, T-0106, T-0107, T-0108 |
 
 #### T-0101 — Close blocking decisions and approve the plan
@@ -202,19 +202,21 @@ Related decisions: `ADR-014`, `ADR-023`, `ADR-024`; closed `OD-1`; open decision
 
 #### T-0109 — Dev and preview environments
 
-- **Description:** Cloud environments so the team can demo and test cross-origin cookies early (the top roadmap risk).
+- **Description:** Cloud environments for demos, preview reviews and integration runs. Previews live on unrelated hosts, so preview auth uses the documented `bearer()` fallback; the production cookie flow is proven separately at go-live (`T-1101`).
 - **Acceptance criteria:**
   - Atlas dev cluster (replica set) with a least-privilege app user, separate from the test database.
-  - Client and API previews deploy from their main branches on **custom subdomains of one staging parent domain** (not unrelated `*.vercel.app` hosts), so the parent-domain cookie can be tested (`OD-5`).
+  - Client preview on Vercel, API preview on its own container host; no shared parent domain is assumed (`OD-5`).
+  - Preview auth mode is opt-in (`PREVIEW_AUTH_MODE=bearer`) and enables the `bearer()` plugin only in that mode; a boot assertion refuses bearer mode when `NODE_ENV=production` and the app is not a preview.
+  - Production env files keep cookies only: `crossSubDomainCookies`, `AUTH_COOKIE_DOMAIN`, `trustedOrigins`, and no bearer plugin.
   - Env vars documented per repository; no secrets in either repo or in the client bundle.
   - `/health/ready` green on the API; the client can load the API landing data; preview URLs recorded in the planning repo.
   - Teardown/rollback steps documented.
-- **Evidence:** Preview URLs; health responses; cookie visible on `.staging.<domain>`.
+- **Evidence:** Preview URLs; health responses; a preview sign-in demonstrating bearer mode, plus a config test proving production rejects it.
 
 ### 3.5 Epic Definition of Done
 
 - `lint`, `typecheck`, `test`, `build` pass locally and in CI in **both** repositories.
-- Both apps deploy to preview URLs on the staging parent domain; the API health checks are green.
+- Both apps deploy to preview URLs; the API health checks are green; preview auth works in the documented bearer mode.
 - The contract artefact is published and pinned by the client; there is no shared auth config package.
 - No business logic exists yet — this is deliberate (Phase 0 exit).
 
@@ -284,7 +286,7 @@ Related decisions: `ADR-024`, `ADR-017`, `ADR-019`; open decisions `D1`, `D2`, `
   - `trustedOrigins` contains only the client origin (plus localhost in dev); no wildcard in production.
   - CORS allows only the client origin with credentials, methods, allowed headers `Content-Type, Idempotency-Key, X-Request-Id`, and exposed `X-Request-Id, X-RateLimit-*, Retry-After`; it covers `/api/auth/*`.
   - Config tests assert an unknown origin is rejected and no origin is reflected.
-- **Evidence:** Config tests; browser devtools cookie check on staging.
+- **Evidence:** Config tests; browser devtools cookie check on the localhost pair; the production parent-domain check is `T-1101`.
 
 #### T-0204 — API auth middleware, role guard, CSRF and rate limits
 
@@ -302,9 +304,10 @@ Related decisions: `ADR-024`, `ADR-017`, `ADR-019`; open decisions `D1`, `D2`, `
 - **Description:** Prove the API-issued cookie is accepted by the API from the client origin, and catch configuration drift across the two repositories.
 - **Acceptance criteria:**
   - Server test signs in against the API and asserts the `Set-Cookie` attributes (Domain, HttpOnly, Secure, SameSite, prefix) and that the same cookie returns the same `userId` and `role`.
-  - Client Playwright test signs in from the web origin on staging, opens a protected page and calls a protected API route.
+  - Client Playwright test signs in from the web origin against a **localhost staging pair** (`localhost:3000` ↔ `localhost:4000`), where the host-only dev cookie is exercised end to end; the preview bearer fallback is tested separately and is not counted as proof of the cookie flow.
   - The test fails when the cookie domain, trusted origins or client `NEXT_PUBLIC_API_URL` is deliberately wrong.
   - Runs in both PR pipelines (server contract job; client E2E job), not only nightly.
+  - The production parent-domain cookie is **not** covered here; it is a go-live gate in `T-1101`.
 - **Evidence:** CI job links; one deliberate-drift failure demonstrated.
 
 #### T-0206 — Auth pages, `/me`, session helpers
@@ -1050,7 +1053,7 @@ Related decisions: `ADR-016`; open decision `D7`.
 - **Description:** Verify the browser-facing hardening in a staging-like deployment.
 - **Acceptance criteria:**
   - HSTS, CSP (nonce-based, no inline scripts), `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `frame-ancestors 'none'` are present on web and API; no console CSP violations on key pages.
-  - Cookie flags are correct in staging; CORS rejects unknown origins; mutating requests without a trusted Origin are rejected.
+  - Cookie flags are correct on the localhost pair; CORS rejects unknown origins; mutating requests without a trusted Origin are rejected. Preview deployments use bearer mode and are not accepted as proof of the cookie flow.
   - Rate limits from `API_SPECIFICATION.md` §1.4 return `429` with `Retry-After`; the rate-limit store is documented (see G-01).
   - Automated header assertions run in Playwright.
 - **Evidence:** Header test report; CSP console capture.
@@ -1171,7 +1174,8 @@ Move from a hardened staging system to a live service: production infrastructure
   - Web on Vercel; API on a container host with 2+ instances; `app.` and `api.` share one parent domain with TLS.
   - Secrets live in the host secret store; no secret in the repo or image; `.env.example` lists every production variable name.
   - DNS, health checks, log drain and uptime monitoring are configured; rollback steps documented.
-- **Evidence:** Infrastructure checklist + health checks.
+  - **Cookie go-live gate:** on the real parent domain, sign in at `https://app.<domain>` against `https://api.<domain>`, assert the `__Secure-` parent-domain cookie is set with `HttpOnly`, `Secure`, `SameSite=Lax`, and that a protected API call and a protected page both work. A failure blocks go-live; do not fall back to bearer mode in production.
+- **Evidence:** Infrastructure checklist + health checks + the signed cookie-gate result.
 
 #### T-1102 — Production gateway configuration
 

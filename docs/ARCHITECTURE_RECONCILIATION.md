@@ -1,7 +1,7 @@
 # Architecture Reconciliation — Two Independent Projects
 
-**Status:** Approved 2026-12-08 · **Date:** 2026-12-08
-**Outcome:** The existing documents were reconciled to the confirmed architecture on 2026-12-08; see §13 for the change log. The analysis below is kept as the rationale and audit trail.
+**Status:** Approved 2026-12-08 · **Last updated:** 2026-12-10
+**Outcome:** The existing documents were reconciled to the confirmed architecture on 2026-12-08; see §13 for the change log. Decision closures on 2026-12-10 (`D2`, `D4`, `D5`, `OD-1`, `OD-3`, `OD-5`, `OD-7`) are reflected in the tables and effort figures below. The analysis is kept as the rationale and audit trail.
 **Trigger:** Confirmed decision to replace the monorepo with two independent repositories, and to host Better Auth inside the Express API instead of Next.js.
 **Scope:** Documentation and architecture reconciliation only. No application code, dependencies or infrastructure were created or changed.
 
@@ -42,7 +42,7 @@
 
 ## 3. Conflict register
 
-Severity reflects risk to security or to the 48 pd plan, not document tidiness.
+Severity reflects risk to security or to the plan, not document tidiness.
 
 | ID | Location | Existing statement | Conflict | Proposed resolution | Severity |
 | --- | --- | --- | --- | --- | --- |
@@ -270,7 +270,7 @@ Key property: the client never holds `BETTER_AUTH_SECRET` and never verifies a s
 
 Notes:
 - Local ports share the `localhost` host, so a host-only cookie works across `:3000` and `:4000` without a domain attribute.
-- `SameSite=Lax` is sufficient because `app.` and `api.` are same-site (same registrable domain). `SameSite=None` is **not** the answer; if the deployment cannot use a shared parent domain, use a documented fallback (bearer plugin or same-origin proxy) rather than weakening cookies.
+- `SameSite=Lax` is sufficient because `app.` and `api.` are same-site (same registrable domain). `SameSite=None` is **not** the answer. Where a shared parent domain does not exist (previews), use the preview-only `bearer()` fallback rather than weakening cookies; production is gated by `T-1101`.
 - `__Host-` cannot be used with a parent-domain cookie.
 - `proxy.ts` must tolerate cookie chunking (`.0`, `.1` suffixes) if large sessions are chunked; verify against the installed version.
 
@@ -338,11 +338,11 @@ Adopt **Option A**, with **Option B** as the documented fallback if a private re
 | R-02 | CORS misconfiguration with credentials | Cross-site data theft | Exact origin allowlist, no reflection, no wildcard, `Vary: Origin`, preflight tests | Low |
 | R-03 | CSRF between same-site subdomains (SameSite does not protect) | Unauthorized booking/cancel/admin action | Mandatory Origin + `Sec-Fetch-Site` checks on `/api/v1` mutations; Better Auth trusted origins on `/api/auth/*` | Low |
 | R-04 | Next guards depend on API availability | Pages may render as guest or error during outage; fail-open if coded carelessly | `requireSession` fails closed; explicit timeout; never treat fetch failure as authenticated; no cached auth responses | Medium |
-| R-05 | Preview deployments on unrelated domains cannot share cookies | Auth broken in preview; temptation to disable SameSite/CSRF | Custom staging subdomains for E2E; documented bearer fallback for previews only; never weaken production config | High |
+| R-05 | Preview deployments on unrelated domains cannot share cookies | Auth broken in preview; temptation to disable SameSite/CSRF | Previews use the `bearer()` fallback in a preview-only mode; production keeps cookies only; the parent-domain cookie is gated at go-live (`T-1101`) | High |
 | R-06 | Auth secret or DB URI accidentally added to client env | Full auth/DB compromise | Separate env schemas; client env allows only `NEXT_PUBLIC_*` API URL; CI secret scan and env review | Low |
 | R-07 | Multi-instance rate limiting on API and auth endpoints | Credential stuffing / booking flood | Shared limiter store; decision must cover Better Auth storage too (G-01) | High |
 | R-08 | Contract version skew between repos | Runtime type errors, rejected payloads | Exact pin, compatibility rules, deploy order, contract tests | Medium |
-| R-09 | `userId` type mismatch (ObjectId vs string) | Broken lookups/indexes, IDOR-adjacent bugs | OD-4; single conversion boundary; tests on both representations | Medium |
+| R-09 | `userId` type mismatch (ObjectId vs string) | Broken lookups/indexes, IDOR-adjacent bugs | OD-2; single conversion boundary; tests on both representations | Medium |
 | R-10 | Resend deliverability and PII leakage | Reset/verification failures; privacy breach | Verified sender domain, SPF/DKIM/DMARC, no PII in logs/URLs, token in fragment/post body | Medium |
 | R-11 | Express 5 mounting/body-parser mistakes with Better Auth | Auth endpoints return 400/404; cookies not set | Mount before JSON parser; correct wildcard; integration test for sign-in; verify against installed version | Medium |
 | R-12 | Two pipelines drift (Node, TypeScript, lint, package manager) | Inconsistent behaviour | Shared documented version matrix and `.nvmrc`; identical strict configs; Renovate | Low |
@@ -359,17 +359,17 @@ Existing IDs are preserved. New items are prefixed `OD-` to avoid renumbering `D
 
 | ID | Decision | Why it blocks | Proposed default |
 | --- | --- | --- | --- |
-| D5 | Final parent domain and cookie prefix | Cookie domain, CORS, trusted origins, staging | `example.com`, `app.` + `api.`, `__Secure-` prefix |
+| D5 | Final parent domain and cookie prefix | Cookie domain, CORS, trusted origins | **Closed 2026-12-10:** `example.com` placeholder, `app.` + `api.`, `__Secure-` |
 | D1 (remainder) | Resend sender domain and plan | Verification/reset deliverability | Verified subdomain, e.g. `mail.example.com` |
-| D2/D4 | Admin/staff MFA vs IP allowlist | Auth epic acceptance and launch checklist | TOTP for admin; recommend for staff |
+| D2/D4 | Admin/staff MFA vs IP allowlist | Auth epic acceptance and launch checklist | **Closed 2026-12-10:** TOTP for admin; recommended for staff |
 | G-01 | Rate-limit storage | Shared limiter across instances; now includes auth | MongoDB-backed store or approved alternative |
 | OD-1 | Contract distribution mechanism | T-0103, client build, CI | **Closed 2026-12-08:** versioned private package |
 | OD-2 | Adapter user ID representation | `bookings.userId`, indexes, DTOs | Follow adapter output; convert once at the boundary |
-| OD-3 | Auth index ownership in production | Deploy runbook | Explicit migration/startup step, verified by health check |
+| OD-3 | Auth index ownership in production | Deploy runbook | **Closed 2026-12-10:** explicit migration, verified by `/health/ready` |
 | OD-4 | Next guard endpoint (`/api/v1/me` vs `/api/auth/get-session`) | T-0206 session helper | `/api/v1/me` (single hop, includes role) |
-| OD-5 | Staging/preview domain strategy | R-05, E2E cookie tests | Custom staging subdomains, not `*.vercel.app` |
+| OD-5 | Staging/preview domain strategy | R-05, E2E cookie tests | **Closed 2026-12-10:** Vercel preview + API preview, bearer fallback |
 | OD-6 | Role of this planning repository | Where docs live; repo creation | Keep as planning hub, link from both apps |
-| OD-7 | Effort re-baseline after two-repo split | 48 pd plan integrity | +1.0 to +1.5 pd, to be confirmed before Sprint 1 |
+| OD-7 | Effort re-baseline after two-repo split | Plan integrity | **Closed 2026-12-10:** +1.0 pd; total 49.0 pd |
 
 ---
 
@@ -386,7 +386,7 @@ Existing IDs are preserved. New items are prefixed `OD-` to avoid renumbering `D
 | T-0106 | Web skeleton | Remove auth server config; add auth client and API-only session helpers |
 | T-0107 | Local infrastructure | Compose lives with the server; client only needs an API URL |
 | T-0108 | CI pipeline | Two pipelines + contract package publish; server integration job |
-| T-0109 | Dev/preview environments | Two previews; custom staging domain for cookie tests |
+| T-0109 | Dev/preview environments | Two previews; preview-only bearer fallback; production cookie gated in T-1101 |
 | T-0201 | Mount Better Auth in Next | Mount in Express with `toNodeHandler`; remove `nextCookies()` |
 | T-0203 | Cross-subdomain cookies, CORS | Server-side cookie/origin config; client base URL; auth-endpoint CORS |
 | T-0205 | Web→API cookie contract test | Server cookie-attribute tests + client browser E2E from the web origin |
@@ -403,7 +403,7 @@ Existing IDs are preserved. New items are prefixed `OD-` to avoid renumbering `D
 
 ### 10.3 Effort
 
-Estimated delta: **+1.0 to +1.5 pd** (second scaffold and CI, contract publication, staging domain work). This is an estimate, not a commitment. The 48 pd total is no longer exact. **OD-7** must be approved before Sprint 1 starts; no estimate will be silently changed.
+`OD-7` is closed: **+1.0 pd**, applied as `T-0102` +0.5 and `T-0108` +0.5. The plan total is **49.0 pd**, Phase 0 is 6 pd and Sprint 1 is 6.0 pd. The second scaffold, the second pipeline and contract publication are the cost; the preview strategy (`OD-5`) removed the staging-domain work, so the higher +1.5 pd option was not needed.
 
 ---
 
@@ -412,7 +412,7 @@ Estimated delta: **+1.0 to +1.5 pd** (second scaffold and CI, contract publicati
 Approved and executed in the 2026-12-08 reconciliation:
 
 1. ADR-001 and ADR-002 were superseded; ADR-023 and ADR-024 were added; ADR-014 and ADR-022 were amended.
-2. `OD-1` (contracts) is closed. `OD-2`–`OD-7` are recorded in `DECISIONS.md` and still need answers before Sprint 1, together with D5, the Resend sender domain, D2/D4 and `G-01`.
+2. `OD-1`, `OD-3`, `OD-5`, `OD-7`, `D2`, `D4` and `D5` are closed. Still open: `D1` (Resend sender domain), `D3`, `D6`, `D7`, `G-01`, `OD-2` (confirmed empirically at install), and the `OD-4`/`OD-6` defaults.
 3. The existing documents listed in §13 were updated in one change.
 4. Creating the two repositories and scaffolding remains a **separate, explicitly approved step**. No code exists.
 5. Committed as `652eb0a`; `docs.zip` is untracked and archive types are ignored.
@@ -444,11 +444,23 @@ No dependency was installed and no application code was written.
 | `DATABASE_DESIGN.md` | Auth collections owned by the server; two-driver rules; ID/index open decisions |
 | `IMPLEMENTATION_ROADMAP.md` | Phase 0/1 tasks and exit criteria; provisional estimate note |
 | `TESTING.md` | Coverage paths, contract consumer tests, split session-sharing tests |
-| `EPICS_AND_TASKS.md` | EP-01/EP-02 tasks, dependencies and DoD; effort re-baseline note |
+| `EPICS_AND_TASKS.md` | EP-01/EP-02 tasks, dependencies and DoD; effort re-baseline applied (49 pd) |
 | `SPRINT_PLAN.md` | Sprint 1/2 deliverables, prerequisites, acceptance and risks; OD blocker table |
 | `DEPENDENCY_MAP.md` | Task labels, dependency edges, blockers and sequence |
 | `PRD.md` | Q4 narrowed to the Resend sender domain |
 | `SRS.md` | Contract source path |
 | `ARCHITECTURE_RECONCILIATION.md` | This document; status and change log |
 
-**Not changed:** product scope, business rules, payment verification, seat-uniqueness invariant, milestone list, or the 48 pd baseline total. The effort delta remains open as `OD-7`.
+**Not changed:** product scope, business rules, payment verification, seat-uniqueness invariant, or the milestone list. The plan total moved from 48.0 to 49.0 pd under `OD-7`, with the delta itemised in `EPICS_AND_TASKS.md` rather than spread across unrelated tasks.
+
+### 13.1 Decision closures (2026-12-10)
+
+| Decision | Resolution | Files touched |
+| --- | --- | --- |
+| `D5` | `example.com` placeholder, `app.`/`api.`, `__Secure-` prefix | DECISIONS, SYSTEM_DESIGN §10, SECURITY, SPRINT_PLAN |
+| `D2` / `D4` | TOTP for admin; recommended for staff | DECISIONS, SECURITY |
+| `OD-3` | Explicit migration owns auth indexes; `/health/ready` verifies | DECISIONS, DATABASE_DESIGN, EPICS T-0105 |
+| `OD-5` | Vercel preview + separate API preview, preview-only bearer fallback; production cookie gated in `T-1101` | DECISIONS, EPICS T-0109/T-0205/T-1101, SECURITY, TESTING, SPRINT_PLAN, DEPENDENCY_MAP |
+| `OD-7` | +1.0 pd; total 49.0 pd, Phase 0 6 pd, Sprint 1 6.0 pd | DECISIONS, EPICS, SPRINT_PLAN, ROADMAP, DEPENDENCY_MAP, AGENTS |
+
+Still open after this pass: `D1` (sender domain), `D3`, `D6`, `D7`, `G-01`, `OD-2` (confirmed at install), and the `OD-4`/`OD-6` defaults.

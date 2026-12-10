@@ -137,16 +137,17 @@ Out of scope for v1: pre-checkout seat holds/timed carts, segment-wise sales, wa
 
 When asked for one of these, point to `docs/PRD.md §5.2` and require an ADR before implementing.
 
-## 10. Open decisions to check before starting a phase
+## 10. Decisions to check before starting a phase
 
-| Decision | Phase |
+Closed (do not reopen without an ADR): `D2`/`D4` (TOTP for admin), `D5` (parent domain), `OD-1` (private contract package), `OD-3` (auth index migration), `OD-5` (preview bearer mode), `OD-7` (+1.0 pd, 49.0 pd total).
+
+| Still open | Phase |
 | --- | --- |
-| Contract distribution (OD-1), user-ID representation (OD-2), auth indexes (OD-3), staging domain (OD-5), effort re-baseline (OD-7) | 0 |
-| Domain/cookie setup (D5) | 0 |
-| Resend sender domain (D1), admin MFA vs IP allowlist (D2/D4) | 1 |
-| Trip horizon 30 vs 60 days (D6) | 2 |
-| Refund fee policy (D3) | 4 |
-| Retention/legal review of ID numbers (D7) | 6 |
+| User-ID representation (`OD-2`, confirm at install), rate-limit store (`G-01`) | 0 |
+| Resend sender domain (`D1`) | 1 |
+| Trip horizon 30 vs 60 days (`D6`) | 2 |
+| Refund fee policy (`D3`) | 4 |
+| Retention/legal review of ID numbers (`D7`) | 6 |
 
 If an open decision blocks your task, ask; do not pick silently.
 

@@ -3,11 +3,11 @@
 **Status:** Draft for approval · **Version:** 1.0 · **Date:** 2026-12-08
 **Sequencing rule:** each phase ends with a demonstrable, tested slice; no phase starts with unresolved decisions from `DECISIONS.md §Open decisions`.
 
-**Team assumption:** 2 full-stack engineers + 1 reviewer (part-time). Estimates are person-days (pd) and exclude waiting on external accounts. Phase estimates predate the two-repository split; `OD-7` re-baselines them (+1.0 to +1.5 pd expected) before Sprint 1.
+**Team assumption:** 2 full-stack engineers + 1 reviewer (part-time). Estimates are person-days (pd) and exclude waiting on external accounts. `OD-7` is closed: the two-repository split added **+1.0 pd** (Phase 0: 5 → 6 pd), so the plan total is **49 pd**.
 
 ---
 
-## Phase 0 — Foundations (5 pd)
+## Phase 0 - Foundations (6 pd)
 
 **Goal:** two independent repositories that build, test and deploy empty shells, with a versioned contract and the auth foundation in place.
 
@@ -21,7 +21,7 @@
 | 0.6 | Web skeleton: layout, Tailwind/shadcn, API client, Better Auth React client, env | Landing page |
 | 0.7 | Local infra: Docker Compose (Mongo replica set) with the server, `.env.example` in both repos | `npm run dev` works per repo |
 | 0.8 | CI in both repos; contract publish job; branch protection | Green pipelines |
-| 0.9 | Atlas dev cluster + client/API previews on a staging subdomain | Preview URLs |
+| 0.9 | Atlas dev cluster + client/API previews (preview auth uses the bearer fallback) | Preview URLs |
 
 **Exit:** `lint`, `typecheck`, `test` and `build` pass locally and in CI in both repositories; both deploy to preview; the contract artefact is consumable; no business logic yet.
 
@@ -35,14 +35,14 @@
 | 1.2 | Custom roles (`passenger`, `counter_staff`, `admin`) via admin plugin access control, `defaultRole: passenger` | Role on user |
 | 1.3 | API-issued cross-subdomain cookie, `trustedOrigins`, credentialed CORS | Cookie shared with the client |
 | 1.4 | API auth middleware + `requireRole`; CSRF origin checks | 401/403 tests |
-| 1.5 | **Contract tests:** cookie attributes in the server + browser sign-in from the client origin on staging | CI jobs |
+| 1.5 | **Contract tests:** cookie attributes in the server + browser sign-in from the client origin against the localhost staging pair; production parent-domain gate in Phase 7 | CI jobs |
 | 1.6 | Auth pages, validation, redirect handling, API-backed session helpers | UX |
 | 1.7 | Admin user provisioning (seed script / admin endpoint), role audit | No public staff signup |
 | 1.8 | Email verification + password reset via Resend (sender from D1) | Flows tested |
 | 1.9 | IDOR/role matrix harness | Test skeleton |
 
-**Exit:** passenger can register/sign in through the API; admin can create a staff user; banned user is rejected; the cookie works from the client origin to the API on staging.
-**Risk:** domain/subdomain constraints in preview environments — mitigate with a staging custom domain early.
+**Exit:** passenger can register/sign in through the API; admin can create a staff user; banned user is rejected; the cookie works from the client origin to the API on the localhost pair.
+**Risk:** preview environments cannot share a parent-domain cookie - previews use the bearer fallback; the production cookie is proven by the Phase 7 go-live gate.
 
 ## Phase 2 — Catalogue and search (8 pd)
 
@@ -138,9 +138,10 @@
 | 7.1 | Production Atlas (M10+, PITR), API host, domains, TLS | Infra |
 | 7.2 | Production SSLCommerz credentials + IP allowlist; switch off sandbox | Gateway |
 | 7.3 | Data migration/seed (real stations, routes, schedules, fares) | Catalogue |
-| 7.4 | UAT script (`TESTING.md §11`) with the operator | Sign-off |
-| 7.5 | Go-live: DNS, monitoring, on-call rota, status page | Live |
-| 7.6 | Week-1 hypercare: funnel, payment exceptions, support queue | Report |
+| 7.4 | **Cookie go-live gate:** `app.` → `api.`, `__Secure-` parent-domain cookie, protected page + API call; bearer mode disabled | Gate signed |
+| 7.5 | UAT script (`TESTING.md §11`) with the operator | Sign-off |
+| 7.6 | Go-live: DNS, monitoring, on-call rota, status page | Live |
+| 7.7 | Week-1 hypercare: funnel, payment exceptions, support queue | Report |
 
 **Exit:** first real ticket sold, verified and (if requested) refunded in production; alerts firing correctly; no S1 incidents in week 1.
 
@@ -150,9 +151,9 @@
 
 | Phase | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | **Total** |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Person-days | 5 | 5 | 8 | 6 | 8 | 7 | 5 | 4 | **48** |
+| Person-days | 6 | 5 | 8 | 6 | 8 | 7 | 5 | 4 | **49** |
 
-48 pd is single-engineer task effort. With 2 engineers plus part-time review, the calendar in the milestones below is roughly **2× the raw effort** to absorb review cycles, external account/credential waits, UAT and contingency — i.e. **9–10 weeks**. Treat milestone dates as indicative, not commitments.
+49 pd is single-engineer task effort. With 2 engineers plus part-time review, the calendar in the milestones below is roughly **2× the raw effort** to absorb review cycles, external account/credential waits, UAT and contingency — i.e. **9–10 weeks**. Treat milestone dates as indicative, not commitments.
 
 ## Dependency graph
 
@@ -196,7 +197,7 @@ Parallelisable work: 2.6/2.7 (admin UI vs search UI), 3.2 vs 3.4 (map UI vs book
 | Risk | Early warning | Mitigation |
 | --- | --- | --- |
 | Gateway sandbox quirks (mandatory fields, callbacks) | Initiation rejected in Phase 4 | Spike the adapter in Phase 0/1, keep fixtures |
-| Cookie/subdomain setup | Session works on web but not API | Custom staging domain from Phase 0; contract test |
+| Cookie/subdomain setup | Session works on web but not API | Preview bearer mode for previews; signed parent-domain cookie gate in `T-1101` before go-live |
 | Transaction contention | `TransientTransactionError` spikes | Retry once, keep transactions short, measure in Phase 4 |
 | Index drift between environments | Slow queries in staging | Migrations checked in; `explain` in Phase 6 |
 | Scope creep (segment sales, counter POS) | New fields/endpoints mid-phase | ADR required before scope change |

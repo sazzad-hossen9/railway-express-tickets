@@ -112,7 +112,8 @@ For every protected endpoint, assert: unauthenticated → 401; wrong role → 40
 ### 6.5 Session sharing
 
 - **Server contract test:** sign in against the API, assert the `Set-Cookie` attributes (`Domain`, `HttpOnly`, `Secure`, `SameSite`, prefix) and that the same cookie returns the same `userId`/`role` from `getSession` and `/me`.
-- **Client E2E (staging):** sign in from the web origin, navigate to a protected page, and call a protected API route; the API must accept the API-issued cookie.
+- **Client E2E (localhost staging pair):** sign in from the web origin, navigate to a protected page, and call a protected API route; the API must accept the cookie. Preview deployments use the bearer fallback and are not counted as proof.
+- **Production cookie gate (`T-1101`):** on the real parent domain, assert the `__Secure-` cookie and a protected page + API call before go-live.
 - Banned user with a live cookie → 401 immediately.
 - Expired/revoked session → 401.
 - API unavailable during a protected page render → fail closed (no authenticated content).

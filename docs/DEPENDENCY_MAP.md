@@ -1,6 +1,6 @@
 # Dependency Map — Railway Express
 
-**Status:** Draft for approval · **Version:** 1.1 (two-repository reconciliation) · **Date:** 2026-12-08
+**Status:** Draft for approval · **Version:** 1.2 (decisions closed, 49 pd) · **Date:** 2026-12-10
 **Uses Task IDs from:** `EPICS_AND_TASKS.md`
 **Scheduling companion:** `SPRINT_PLAN.md`
 
@@ -252,7 +252,7 @@ Read each group as: the task can start only when **every** ID in *Depends on* is
 | T-1101 | Production infra | T-0109, T-0203, T-1007 | T-1102, T-1103 |
 | T-1102 | Live gateway config | T-0602, T-1101 | T-1104 |
 | T-1103 | Production catalogue | T-0302, T-0303, T-0304, T-0401, T-1101 | T-1104 |
-| T-1104 | Operator UAT | T-1001…T-1009, T-1102, T-1103 | T-1105 |
+| T-1104 | Operator UAT | T-1001, T-1002, T-1003, T-1004, T-1005, T-1006, T-1007, T-1008, T-1009, T-1102, T-1103 | T-1105 |
 | T-1105 | Go-live | T-1104 | T-1106 |
 | T-1106 | Week-1 hypercare | T-1105 | — |
 
@@ -289,7 +289,7 @@ T-0102 Scaffold two repos
   → T-1106 Hypercare
 ```
 
-Approximate chain effort: **≈19 person-days** of work, spread over the 48 pd project. It is not the calendar duration: the other 29 pd of tasks run in parallel lanes, and the roadmap's review/contingency roughly doubles elapsed time.
+Approximate chain effort: **≈19 person-days** of work, spread over the 49 pd project. It is not the calendar duration: the other 30 pd of tasks run in parallel lanes, and the roadmap's review/contingency roughly doubles elapsed time.
 
 ### 4.2 Why this is the critical path
 
@@ -355,7 +355,7 @@ These lanes can run at the same time **only after their entry dependency is Done
 
 | ID | Prerequisite | Needed by | If missing |
 | --- | --- | --- | --- |
-| X-01 | Parent domain + DNS control (`D5`) | S1/S2 (`T-0109`, `T-0203`) | Cookie contract cannot be proven; previews limited to localhost. |
+| X-01 | Parent domain + DNS control (`D5`, closed — placeholder recorded) | S1 previews, S10 (`T-1101` cookie gate) | Production cookie flow cannot be proven; previews use bearer mode. |
 | X-02 | Atlas dev cluster (replica set) | S1 (`T-0109`) | No transactions; booking work cannot start. |
 | X-03 | Web host + API container host + registry | S1 (`T-0109`), S10 (`T-1101`) | Previews unavailable; demos local only. |
 | X-04 | SSLCommerz sandbox store ID/password | S5 (`T-0602`) | Payment core blocked; pull forward non-gateway work. |
@@ -384,7 +384,7 @@ These lanes can run at the same time **only after their entry dependency is Done
 | B-12 | Live gateway IP allowlist / refund capability unknown. | T-1102 | Ops + Finance: confirm with SSLCommerz; if unavailable, manual refunds only (already the v1 plan). |
 | B-13 | ~~`OD-1` contract distribution mechanism undecided.~~ **Closed:** versioned private package `@railway-express/contracts`. | T-0103, T-0106, T-0108 | — |
 | B-14 | `OD-2` auth user ID representation (`ObjectId` vs string). | T-0204, all ownership checks | Architect + Backend: confirm against the installed adapter; document the conversion boundary. |
-| B-15 | `OD-5`/`OD-7` staging domain and effort re-baseline open. | T-0109, T-0205, Sprint 1 capacity | Lead: close both in T-0101; do not start Sprint 1 on the old 5.0 pd assumption. |
+| B-15 | ~~`OD-5`/`OD-7` staging domain and effort re-baseline open.~~ **Closed 2026-12-10:** previews use bearer mode; plan total 49.0 pd, Sprint 1 6.0 pd. | T-0109, T-0205, Sprint 1 capacity | — |
 
 ### 6.3 Blocker handling rule
 

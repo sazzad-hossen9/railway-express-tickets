@@ -346,8 +346,9 @@ Details and the threat model are in `SECURITY.md`.
 | `DATABASE_URL` | server only | Replica set URI; least-privilege user |
 | `BETTER_AUTH_SECRET` | server only | ≥ 32 bytes; never shipped to the client |
 | `BETTER_AUTH_URL` | server only | `https://api.<domain>` |
-| `AUTH_COOKIE_DOMAIN` | server only | e.g. `.example.com` for cross-subdomain cookies; unset in local dev |
+| `AUTH_COOKIE_DOMAIN` | server only | `.example.com` placeholder (`D5` closed); unset in local dev |
 | `TRUSTED_ORIGINS` | server only | Comma-separated; includes `https://app.<domain>` |
+| `PREVIEW_AUTH_MODE` | server only | `bearer` in previews only; boot assertion refuses it in production |
 | `SSLCZ_STORE_ID` / `SSLCZ_STORE_PASSWORD` | server only | Secret |
 | `SSLCZ_SANDBOX` | server only | `true` in dev/staging |
 | `WEB_APP_URL` | server | Callback and redirect targets |

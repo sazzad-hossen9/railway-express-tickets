@@ -1,6 +1,6 @@
 # Sprint Plan — Railway Express
 
-**Status:** Draft for approval · **Version:** 1.0 · **Date:** 2026-12-08
+**Status:** Draft for approval · **Version:** 1.1 (decisions closed, 49 pd) · **Date:** 2026-12-10
 **Derived from:** `IMPLEMENTATION_ROADMAP.md`, `EPICS_AND_TASKS.md`, `DEPENDENCY_MAP.md`
 **Planning horizon:** 10 one-week sprints, aligned to the roadmap's indicative 9–10 week shape. **No calendar dates are committed here.**
 
@@ -28,7 +28,7 @@ Rules:
 | SA-1 | **Team:** 2 full-stack engineers + 1 part-time reviewer. | `IMPLEMENTATION_ROADMAP.md` |
 | SA-2 | **Capacity:** ~10 person-days per one-week sprint (2 × 5), with ~20–40% reserved for review/defects/contingency. | Derived; adjustable |
 | SA-3 | **Sprint length:** 1 week. It matches the roadmap's weekly milestones; a 2-week cadence can merge pairs of sprints without changing order. | Planning choice |
-| SA-4 | **Effort source:** task estimates are person-days and sum to the roadmap's 48 pd. | `EPICS_AND_TASKS.md` §1.2 |
+| SA-4 | **Effort source:** task estimates are person-days and sum to the roadmap's 49 pd (`OD-7`). | `EPICS_AND_TASKS.md` §1.2 |
 | SA-5 | **Environment:** preview deploys, Atlas dev cluster and SSLCommerz sandbox available from Sprint 1–2. | `IMPLEMENTATION_ROADMAP.md` Phase 0–1 |
 | SA-6 | **No fixed dates or team velocity are assumed.** Week numbers are relative and mirror the roadmap, not a commitment. | This plan |
 | SA-7 | **One operator, whole-journey booking, manual refunds, no pre-checkout hold.** | `PRD.md` §10, `ADR-013`, `ADR-020` |
@@ -39,7 +39,7 @@ Rules:
 
 | Sprint | Relative week | Goal | Phase | Tasks | Effort | Milestone |
 | --- | --- | --- | --- | --- | --- | --- |
-| S1 | W1 | A repo that builds, tests and deploys an empty shell | 0 | T-0101…T-0109 | 5.0 pd | M0 |
+| S1 | W1 | A repo that builds, tests and deploys an empty shell | 0 | T-0101…T-0109 | 6.0 pd | M0 |
 | S2 | W2 | Sign-up/in/out with server-side roles, one shared session | 1 | T-0201…T-0209 | 5.0 pd | M0/M1 |
 | S3 | W3 | An admin can publish a route with fares; a guest can find trips | 2 | T-0301…T-0305, T-0401…T-0403 | 8.0 pd | M1 |
 | S4 | W4 | Live seat map and race-free booking creation | 3 | T-0501…T-0507 | 6.0 pd | M2 |
@@ -49,7 +49,7 @@ Rules:
 | S8 | W8 | Cancellation, manual refunds, trip cancellation and email | 5 | T-0801…T-0805, T-0901…T-0903 | 3.5 pd | M4 |
 | S9 | W9 | Production-grade security, observability and accessibility | 6 | T-1001…T-1009 | 5.0 pd | M5 |
 | S10 | W10 | Production infrastructure, UAT and go-live | 7 | T-1101…T-1106 | 4.0 pd | M6 |
-| **Total** | | | | **68 tasks** | **48.0 pd** | |
+| **Total** | | | | **68 tasks** | **49.0 pd** | |
 
 > **Why S5/S6 and S7/S8 are lighter:** payments and ticketing carry external uncertainty (gateway sandbox quirks, callback tunnels, key handling). The spare capacity is deliberate contingency, consistent with the roadmap's "~2× raw effort" calendar note.
 
@@ -74,7 +74,7 @@ Rules:
 - **Duration:** 1 week (relative week 1).
 - **Goal:** Two independent repositories that build, test and deploy empty shells, with a versioned contract and the server auth foundation in place.
 - **Roadmap phase:** 0 · **Milestone:** M0.
-- **Selected tasks:** T-0101, T-0102, T-0103, T-0104, T-0105, T-0106, T-0107, T-0108, T-0109. **Effort:** 5.0 pd (pre-reconciliation baseline; `OD-7` re-baselines before start).
+- **Selected tasks:** T-0101, T-0102, T-0103, T-0104, T-0105, T-0106, T-0107, T-0108, T-0109. **Effort:** 6.0 pd.
 
 **Expected deliverables**
 
@@ -85,12 +85,12 @@ Rules:
 - Client shell with typed API clients, the Better Auth React client and a 360 px-safe landing page.
 - Docker Compose Mongo replica set in the server repo; `.env.example` in both repos.
 - CI in both repos with lint/typecheck/test/build, secret scan, dependency audit and contract publication.
-- Atlas dev cluster and previews on staging subdomains.
+- Atlas dev cluster, a Vercel client preview and an API preview; preview auth in the documented bearer mode (the production cookie gate is `T-1101`).
 
 **Prerequisites and dependencies**
 
-- Decision `D5` (parent domain + cookie prefix) closed in T-0101.
-- Decisions `OD-2` (user ID type), `OD-3` (auth indexes), `OD-5` (staging domain), `OD-7` (effort) closed in T-0101; `D5` closed there too. `OD-1` is already closed (private contract package).
+- Decision `D5` (parent domain + cookie prefix) closed: `example.com` placeholder, `app.`/`api.`, `__Secure-` prefix.
+- `OD-1` (private contract package), `OD-3` (auth indexes), `OD-5` (previews) and `OD-7` (effort) are closed; `OD-2` and `OD-4` are confirmed at Sprint 1 planning.
 - Accounts available: Atlas, Vercel/API host, container registry, private package registry.
 - No code dependency on earlier sprints.
 
@@ -118,7 +118,8 @@ Rules:
 **Risks / notes**
 
 - The roadmap's M0 description mentions auth pages; auth pages are Sprint 2 (G-12). Demo the shell and health checks, and record the wording difference.
-- Two repositories double the pipeline and environment setup. `OD-7` must approve the estimate delta; do not hide it inside the existing 5.0 pd.
+- Two repositories double the pipeline and environment setup; `OD-7` added +1.0 pd (T-0102 +0.5, T-0108 +0.5), so Sprint 1 is 6.0 pd.
+- Previews cannot share a parent-domain cookie, so preview auth uses bearer mode. That is a convenience path, not proof of the production cookie flow; `T-1101` owns the go-live gate.
 
 ---
 
@@ -143,7 +144,7 @@ Rules:
 
 **Prerequisites and dependencies**
 
-- Sprint 1 complete (auth foundation, both shells, CI, staging domain, contract artefact).
+- Sprint 1 complete (auth foundation, both shells, CI, preview environments, contract artefact).
 - Decisions `D5` (done), `D1` (Resend sender domain), `D2`/`D4` (admin/staff MFA or allowlist), `OD-2`/`OD-4` closed.
 - Resend sandbox/sender credentials available.
 
@@ -170,7 +171,7 @@ Rules:
 
 **Risks / notes**
 
-- Cross-subdomain cookies in preview environments are the top roadmap risk. Use the custom staging domain from Sprint 1; do not disable SameSite or CSRF to make it work.
+- Previews cannot share a parent-domain cookie and use bearer mode, so they do not exercise the production cookie path. Keep the two modes separate and prove the parent-domain cookie at the `T-1101` gate; never disable SameSite or CSRF to make a preview work.
 - The client's protected pages depend on API availability; fail closed and test the API-down path.
 
 ---
@@ -581,14 +582,14 @@ No sprint should start with an undecided item that its tasks depend on. The tabl
 
 | Decision | Needed by | Blocks | Fallback if late |
 | --- | --- | --- | --- |
-| D5 — parent domain + cookie prefix | Sprint 1 (T-0101/T-0109), Sprint 2 (T-0203) | Preview cookie contract; CORS | Use a staging custom domain; localhost only for dev. Do not disable SameSite. |
+| D5 - parent domain + cookie prefix | Sprint 1 (T-0101/T-0109), Sprint 2 (T-0203) | Preview cookie contract; CORS | **Closed:** `example.com` placeholder, `app.`/`api.`, `__Secure-`. Previews use bearer mode; production cookie gated in T-1101. |
 | D1 — Resend sender domain and plan | Sprint 2 (T-0208), Sprint 8 (T-0901) | Verification/reset; all notifications | Use a stub in dev/CI; keep email best-effort and in-app ticket authoritative. |
 | OD-1 - contract distribution | Sprint 1 (T-0103) | Client build, API types | **Closed:** private versioned package from the server repo. |
 | OD-2 — auth user ID type | Sprint 2 (T-0204) | Ownership checks, indexes | Follow the installed adapter; one conversion boundary. |
 | OD-3 — auth index ownership | Sprint 1 (T-0105) | First deploy, session performance | Explicit migration + readiness check. |
 | OD-4 — Next session endpoint | Sprint 2 (T-0206) | Protected pages | `/api/v1/me`. |
-| OD-5 — staging domains | Sprint 1 (T-0109) | Cookie E2E | Custom staging subdomains. |
-| OD-7 — effort re-baseline | Sprint 1 (T-0101) | Sprint capacity, 48 pd baseline | +1.0 to +1.5 pd, approved before start. |
+| OD-5 - staging domains | Sprint 1 (T-0109) | Cookie E2E | **Closed:** Vercel preview + separate API preview, preview-only bearer fallback. |
+| OD-7 - effort re-baseline | Sprint 1 (T-0101) | Sprint capacity, plan total | **Closed:** +1.0 pd; total 49.0 pd, Sprint 1 6.0 pd. |
 | D2 — admin MFA vs IP allowlist | Sprint 2 (T-0207), Sprint 9 (T-1001) | Admin account protection sign-off | Block admin launch until decided; no public admin sign-up. |
 | D4 — staff MFA in v1 | Sprint 2, Sprint 9 | Staff account protection | Treat staff as lower privilege; require D2 control for admins. |
 | D6 — trip horizon 30 vs 60 days | Sprint 3 (T-0401/T-0402), Sprint 10 (T-1103) | Generation range; search validation | Use 30 for search, configurable generation cap, documented. |
@@ -652,7 +653,7 @@ A sprint is complete only when all of the following are true:
 - Each sprint maps to one roadmap phase or a half of one; no phase is reordered.
 - Sprint 3 combines Phase 2's two workstreams (catalogue + search) because they share the same milestone and can run in parallel.
 - Sprint 5/6 split Phase 4; Sprint 7/8 split Phase 5. This is a scheduling device, not a scope change.
-- The total effort (48 pd) and milestone order match `IMPLEMENTATION_ROADMAP.md`. The relative weeks mirror its indicative 9–10 week calendar; they are not commitments.
+- The total effort (49 pd, after the `OD-7` re-baseline) and milestone order match `IMPLEMENTATION_ROADMAP.md`. The relative weeks mirror its indicative 9-10 week calendar; they are not commitments.
 
 ### 9.1 Known inconsistencies with the roadmap (not silently changed)
 
@@ -662,7 +663,7 @@ A sprint is complete only when all of the following are true:
 | 2 | D3 is "needed by Phase 4". | Refunds are implemented in Sprint 8 (Phase 5). | Move the D3 deadline to Phase 5 in `DECISIONS.md`/roadmap. |
 | 3 | Phase 2.5 needs availability before Phase 3.3 creates the booking-seat model. | The `bookingseats` model + index is created in Sprint 3 (T-0301). | Confirm the sequencing; otherwise search availability is knowingly wrong for one sprint. |
 | 4 | Roadmap exit for Phase 3 says the seat map reflects reservations "within 5 s". | The design polls every 15 s with a 5 s cache. | Clarify whether 5 s is the cache TTL or the user-visible freshness target. |
-| 5 | Roadmap says 48 pd over 9–10 weeks with 2 engineers. | 10 one-week sprints at ~4–8 pd planned each. | The remaining capacity is review/contingency; state it explicitly in planning. |
+| 5 | Roadmap says 49 pd over 9-10 weeks with 2 engineers. | 10 one-week sprints at ~4-8 pd planned each. | The remaining capacity is review/contingency; state it explicitly in planning. |
 
 ---
 
