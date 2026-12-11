@@ -1,7 +1,8 @@
 import type { Request, Response } from "express";
-
+import allTrain from "./train.service.ts";
 const getAllTrains = async (req: Request, res: Response) => {
-  res.send({ data: [345, 5678, 678] });
+  const train = await allTrain.loadAllTrains();
+  res.send({ data: train });
 };
 export default {
   getAllTrains,
