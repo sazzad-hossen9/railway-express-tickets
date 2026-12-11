@@ -1,10 +1,8 @@
 import express, { type Express, type Request, type Response } from "express";
-import { availabilityRouter } from "./app/modules/availability/availability.route.ts";
+import router from "./app/routes/index.ts";
 
 const app: Express = express();
-
-app.use("/availability", availabilityRouter);
-
+app.use("/api/v1", router);
 app.get("/", (req: Request, res: Response) => {
   res.send("Hello World!");
 });
