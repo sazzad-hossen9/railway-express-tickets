@@ -2,13 +2,16 @@ import type { Metadata } from "next"
 import { Undo2 } from "lucide-react"
 
 import { ComingSoon } from "@/components/dashboard/coming-soon"
+import { requireDashboardRole } from "@/lib/dashboard-guard"
 
 export const metadata: Metadata = {
   title: "Refunds · RailBondhu",
   robots: { index: false, follow: false },
 }
 
-export default function AdminRefundsPage() {
+export default async function AdminRefundsPage() {
+  await requireDashboardRole(["admin"], "/dashboard/admin/refunds")
+
   return (
     <ComingSoon
       eyebrow="Operations · Admin"

@@ -103,8 +103,8 @@ This SRS makes the MVP in `PRD.md` §5 testable. It defines actors, use cases, d
 
 ### UC-09 Admin catalogue management
 
-- **Actor:** Admin
-- **Rules:** create/update stations, routes (+ordered stops), trains, coaches, seats, schedules, fares; publish/unpublish trips; every mutation audited. Deleting a referenced entity is forbidden (`409`), entities are soft-disabled (`active: false`).
+- **Actor:** Admin; `counter_staff` for trains they created
+- **Rules:** create/update stations, routes (+ordered stops), trains, coaches, seats, schedules, fares; publish/unpublish trips; every mutation audited. Deleting a referenced entity is forbidden (`409`), entities are soft-disabled (`active: false`). For trains, `counter_staff` may create a record and then read/update/soft-disable only where `createdBy` is their own user id; a foreign train returns `404`. Admins manage every train, including legacy rows with no creator. A train records origin, destination and total journey time (minutes) as a service summary until stations/routes/schedules exist (ADR-026).
 - **Acceptance:** AC-40..AC-44.
 
 ### UC-10 Generate trips

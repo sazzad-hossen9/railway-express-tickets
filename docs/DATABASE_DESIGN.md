@@ -85,9 +85,25 @@ Stops are embedded because they are always read with the route and never queried
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `code` | string | ★ e.g. `701` |
-| `name` | string | |
-| `active` | boolean | |
+| `code` | string | ★ unique, stored uppercase, at most 10 chars, e.g. `701` |
+| `name` | string | display name, 2–80 chars |
+| `fromStation` | string? | origin station name, 2–60 chars; null only on legacy rows (ADR-026) |
+| `toStation` | string? | destination station name, 2–60 chars, different from `fromStation`; null only on legacy rows |
+| `durationMinutes` | number? | total journey time in whole minutes, 1–2880 (48 h); null only on legacy rows |
+| `active` | boolean | soft-disable flag; never delete while a trip or booking references it |
+| `createdBy` | → User? | creator; null only on legacy rows written before ownership was tracked |
+| `createdByName` / `createdByEmail` / `createdByRole` | string? | creator snapshot, so listing trains never joins the auth collections |
+| `updatedBy` | → User? | last editor |
+| `updatedByName` | string? | last editor snapshot |
+| `createdAt` / `updatedAt` | Date | Mongoose timestamps; legacy rows are backfilled from the ObjectId timestamp |
+
+Rules: `code` is globally unique and case-insensitive because it is stored uppercase. `counter_staff` may create a train and then read, update or soft-disable only rows whose `createdBy` is their own user id; a train outside that scope answers `404`. `admin` manages every train. Creator and editor fields are always written by the server from the verified session, never accepted from the request body.
+
+`fromStation`, `toStation` and `durationMinutes` are a service summary captured on the train while Stations/Routes/Schedules do not exist (ADR-026). New trains require all three; legacy rows may keep null until an operator or admin edits them. When routes and schedules ship, these fields move behind a route reference and this summary is kept only for display.
+
+Indexes: `{code:1}` unique; `{createdBy:1, createdAt:-1}`; `{active:1}`.
+
+The ownership amendment to ADR-017 is recorded in ADR-025, the service-summary decision in ADR-026, with the wire contract in `API_SPECIFICATION.md` §4.9.
 
 ### 3.5 `coaches` and `seats`
 

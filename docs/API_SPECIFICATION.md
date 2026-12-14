@@ -397,11 +397,37 @@ User and role administration is **not** re-implemented here: it uses the Better 
 | Stations | `/admin/stations` | `code`, `name`, `nameBn`, `city`, `active` |
 | Routes | `/admin/routes` | `code`, `name`, `stops[{stationId, seq, distanceKm, arrivalOffsetMin, departureOffsetMin}]` |
 | Coach classes | `/admin/coach-classes` | `code`, `name`, `displayOrder` |
-| Trains | `/admin/trains` | `code`, `name` |
+| Trains | `/admin/trains` | `code`, `name`, `fromStation`, `toStation`, `durationMinutes`, `active`, `createdBy` (server-set) |
 | Coaches | `/admin/trains/:trainId/coaches` | `code`, `classCode`, `layout{rows,columns}`, generates seats |
 | Schedules | `/admin/schedules` | `routeId`, `trainId`, `departureTime`, `operatingDays[]`, `validFrom/validTo` |
 | Trips | `/admin/trips` | read-only list + generate/cancel; no manual create in v1 |
 | Fares | `/admin/fares` | `routeId`, `fromSeq`, `toSeq`, `classCode`, `amountPoisha`, `active` |
+
+**Trains ownership.** `counter_staff` may create trains and then read, update or soft-disable only trains whose `createdBy` is their own user id; `admin` manages all trains. A train outside the caller's scope answers `404`, not `403`, so ownership is not disclosed. The response embeds a creator snapshot:
+
+```json
+{
+  "id": "665a...",
+  "code": "701",
+  "name": "Suborno Express",
+  "fromStation": "Dhaka",
+  "toStation": "Chattogram",
+  "durationMinutes": 390,
+  "active": true,
+  "createdBy": {
+    "id": "6b1d...",
+    "name": "Ayesha Rahman",
+    "email": "ayesha@example.com",
+    "role": "counter_staff"
+  },
+  "createdAt": "2026-12-14T18:52:26.420Z",
+  "updatedAt": "2026-12-14T18:52:28.460Z"
+}
+```
+
+`fromStation` and `toStation` are 2–60 characters and must differ (case-insensitive). `durationMinutes` is a whole number from 1 to 2880 (48 hours). Create requires all three; `PATCH` may send any subset. These are a service summary until stations/routes/schedules ship (ADR-026), so legacy rows may return `null` until an operator or admin fills them in.
+
+`createdBy` is `null` only for legacy rows created before ownership was tracked; admins can still edit those. `DELETE /admin/trains/:id` is a soft-disable (`active: false`) and is idempotent. Every train mutation writes `train.create`, `train.update` or `train.delete` to the audit log. List search (`q`) matches code, name and both station names.
 
 Example — create a station:
 

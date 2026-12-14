@@ -2,13 +2,16 @@ import type { Metadata } from "next"
 import { MapPin } from "lucide-react"
 
 import { ComingSoon } from "@/components/dashboard/coming-soon"
+import { requireDashboardRole } from "@/lib/dashboard-guard"
 
 export const metadata: Metadata = {
   title: "Stations · RailBondhu",
   robots: { index: false, follow: false },
 }
 
-export default function AdminStationsPage() {
+export default async function AdminStationsPage() {
+  await requireDashboardRole(["admin"], "/dashboard/admin/stations")
+
   return (
     <ComingSoon
       eyebrow="Catalogue · Admin"

@@ -2,11 +2,16 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { ExternalLink, Menu, TrainFront, X } from "lucide-react"
 
 import { SignOutButton } from "@/components/auth/sign-out-button"
-import { activeNavItem, isNavItemActive, NAV_GROUPS } from "@/components/dashboard/dashboard-nav"
+import {
+  activeNavItem,
+  isNavItemActive,
+  navGroupsForRole,
+  type NavGroup,
+} from "@/components/dashboard/dashboard-nav"
 import type { Profile } from "@/lib/profile"
 import { initialsOf } from "@/lib/names"
 import { ROLE_LABEL } from "@/lib/roles"
@@ -16,8 +21,9 @@ import { cn } from "@/lib/utils"
  * The application shell behind `/dashboard`.
  *
  * The session is loaded once by the server layout; this component only renders it.
- * Navigation is intentionally role-agnostic while the pages are being built — hiding
- * a link is not authorization, and the API re-checks every action.
+ * Links are filtered by the same role matrix the pages and API enforce. Hiding a
+ * link is not authorization — direct URLs hit a server guard and the API re-checks
+ * every request.
  */
 export function DashboardShell({
   user,
@@ -26,11 +32,21 @@ export function DashboardShell({
   const pathname = usePathname()
   const [menuOpen, setMenuOpen] = useState(false)
   const current = activeNavItem(pathname)
+  const groups = navGroupsForRole(user.role)
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [menuOpen])
 
   return (
     <div className="min-h-svh bg-surface scheme-light">
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[272px] flex-col bg-brand-deep text-white lg:flex">
-        <SidebarContent user={user} pathname={pathname} />
+        <SidebarContent user={user} pathname={pathname} groups={groups} />
       </aside>
 
       {menuOpen && (
@@ -41,10 +57,16 @@ export function DashboardShell({
             onClick={() => setMenuOpen(false)}
             className="absolute inset-0 bg-ink/45 backdrop-blur-[2px]"
           />
-          <aside className="relative flex h-full w-[288px] max-w-[86vw] flex-col border-r border-white/10 bg-brand-deep text-white shadow-2xl">
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Dashboard menu"
+            className="relative flex h-full w-[288px] max-w-[86vw] flex-col border-r border-white/10 bg-brand-deep text-white shadow-2xl"
+          >
             <SidebarContent
               user={user}
               pathname={pathname}
+              groups={groups}
               onNavigate={() => setMenuOpen(false)}
             />
             <button
@@ -115,10 +137,12 @@ export function DashboardShell({
 function SidebarContent({
   user,
   pathname,
+  groups,
   onNavigate,
 }: Readonly<{
   user: Profile
   pathname: string
+  groups: NavGroup[]
   onNavigate?: () => void
 }>) {
   return (
@@ -136,7 +160,7 @@ function SidebarContent({
       </div>
 
       <nav aria-label="Dashboard" className="flex-1 overflow-y-auto px-3 py-4">
-        {NAV_GROUPS.map((group) => (
+        {groups.map((group) => (
           <div key={group.label} className="not-first:mt-5">
             <p className="px-3 pb-1.5 text-[10px] font-semibold tracking-[0.14em] text-white/40 uppercase">
               {group.label}

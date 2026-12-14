@@ -2,13 +2,16 @@ import type { Metadata } from "next"
 import { ScanLine } from "lucide-react"
 
 import { ComingSoon } from "@/components/dashboard/coming-soon"
+import { requireDashboardRole } from "@/lib/dashboard-guard"
 
 export const metadata: Metadata = {
   title: "Counter sales · RailBondhu",
   robots: { index: false, follow: false },
 }
 
-export default function CounterSalesPage() {
+export default async function CounterSalesPage() {
+  await requireDashboardRole(["admin", "counter_staff"], "/dashboard/staff/bookings")
+
   return (
     <ComingSoon
       eyebrow="Operations · Staff"

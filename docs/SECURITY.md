@@ -79,13 +79,14 @@ Roles: `passenger`, `counter_staff`, `admin`. One role per user, stored server-s
 | Booking / payment | ✅ own | ❌ (no counter sales in v1) | ❌ |
 | Ticket verification | ✅ public | ✅ | ✅ |
 | Catalogue read | ✅ | ✅ | ✅ |
-| Catalogue write | ❌ | ❌ | ✅ |
+| Catalogue write (stations, routes, schedules, fares, coach classes) | ❌ | ❌ | ✅ |
+| Trains (create/read/update/soft-disable) | ❌ | ✅ own only; others `404` | ✅ all |
 | Refunds | ❌ | ❌ | ✅ (audited) |
 | Audit logs | ❌ | ❌ | ✅ |
 
 Enforcement:
 1. API middleware validates the session and attaches `req.auth`.
-2. `requireRole(...)` guards routes; `requireOwnership` runs in the service layer after loading the resource.
+2. `requireRole(...)` guards routes; ownership runs in the service layer after loading the resource. For trains, the service also filters `counter_staff` list queries to `createdBy = req.auth.userId` and answers `404` for a foreign train. Creator fields are written from the session, never from the body.
 3. The web UI calls the same API; every page also checks the session server-side. Next.js 16 `proxy.ts` is used only for optimistic redirects — never as the authorization gate.
 4. Tests include an IDOR matrix (every endpoint × every role × foreign resource) in CI.
 

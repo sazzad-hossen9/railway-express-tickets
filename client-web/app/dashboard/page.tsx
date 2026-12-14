@@ -8,6 +8,7 @@ import {
   ScanLine,
   ShieldCheck,
   Ticket,
+  TrainFront,
   Users,
 } from "lucide-react"
 
@@ -30,7 +31,7 @@ const ROLE_CAN: Record<UserRole, string[]> = {
   counter_staff: [
     "Look up a booking by PNR or phone",
     "Verify and reprint a ticket",
-    "No refund or catalogue access",
+    "Add trains and manage only the ones you created",
   ],
   admin: [
     "Manage stations, routes, trains and fares",
@@ -40,36 +41,57 @@ const ROLE_CAN: Record<UserRole, string[]> = {
   ],
 }
 
-const QUICK_LINKS = [
+const QUICK_LINKS: {
+  href: string
+  label: string
+  description: string
+  icon: typeof Users
+  roles?: readonly UserRole[]
+}[] = [
   {
     href: "/dashboard/admin/users",
     label: "Users & roles",
     description: "Promote a passenger to counter staff or administrator.",
     icon: Users,
+    roles: ["admin"],
+  },
+  {
+    href: "/dashboard/admin/trains",
+    label: "Trains",
+    description: "Add a train or manage the ones you created.",
+    icon: TrainFront,
+    roles: ["admin", "counter_staff"],
   },
   {
     href: "/dashboard/admin/bookings",
     label: "All bookings",
     description: "Search the ledger by PNR, email or phone.",
     icon: ClipboardList,
+    roles: ["admin", "counter_staff"],
   },
   {
     href: "/dashboard/bookings",
     label: "My bookings",
     description: "Your journeys, payments and tickets.",
     icon: Ticket,
+    roles: ["passenger"],
   },
   {
     href: "/dashboard/staff/bookings",
     label: "Counter sales",
     description: "Verify a ticket and reprint it at the station.",
     icon: ScanLine,
+    roles: ["admin", "counter_staff"],
   },
 ]
 
 export default async function DashboardPage() {
   const user = await loadProfile()
   if (!user) redirect("/sign-in?next=/dashboard")
+
+  const quickLinks = QUICK_LINKS.filter(
+    (link) => !link.roles || link.roles.includes(user.role),
+  )
 
   return (
     <div className="max-w-[1080px]">
@@ -103,7 +125,7 @@ export default async function DashboardPage() {
             </p>
           </div>
           <ul className="divide-y divide-line">
-            {QUICK_LINKS.map((link) => {
+            {quickLinks.map((link) => {
               const Icon = link.icon
               return (
                 <li key={link.href}>

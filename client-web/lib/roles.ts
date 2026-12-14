@@ -15,7 +15,7 @@ export const ROLE_LABEL: Record<UserRole, string> = {
 /** What each role may do, in the words used by the role picker and the dashboard. */
 export const ROLE_SUMMARY: Record<UserRole, string> = {
   passenger: "Search trains, book seats and carry PNR tickets.",
-  counter_staff: "Look up bookings and verify or reprint tickets. No refund rights.",
+  counter_staff: "Look up bookings, verify tickets and manage trains you created. No refund rights.",
   admin: "Manage the catalogue, bookings, refunds, payments and user roles.",
 }
 

@@ -6,7 +6,7 @@ import { userRouter } from "../modules/user/user.route.ts";
 
 const router = Router();
 router.use("/payments", paymentsRouter);
-router.use("/trains", trainRouter);
+router.use("/admin/trains", trainRouter);
 router.use("/availability", availabilityRouter);
 router.use("/", userRouter);
 export default router;

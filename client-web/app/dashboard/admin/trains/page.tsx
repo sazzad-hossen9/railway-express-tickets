@@ -1,27 +1,21 @@
 import type { Metadata } from "next"
-import { TrainFront } from "lucide-react"
 
-import { ComingSoon } from "@/components/dashboard/coming-soon"
+import { TrainsManager } from "@/components/dashboard/trains-manager"
+import { requireDashboardRole } from "@/lib/dashboard-guard"
 
 export const metadata: Metadata = {
   title: "Trains · RailBondhu",
+  description: "Add and manage trains you operate.",
   robots: { index: false, follow: false },
 }
 
-export default function AdminTrainsPage() {
-  return (
-    <ComingSoon
-      eyebrow="Catalogue · Admin"
-      title="Trains"
-      description="A train is the physical consist that runs a schedule: a code, a name, coaches and the seats generated from each coach layout."
-      icon={TrainFront}
-      task="T-0303"
-      planned={[
-        "Create and edit trains with a unique code.",
-        "Add coaches by class and generate seats idempotently.",
-        "Seat count always matches the generated seats.",
-        "Soft-disable a train while future bookings exist would be blocked.",
-      ]}
-    />
-  )
+/**
+ * Operators (`counter_staff`) and admins may open this screen. A passenger is sent
+ * back to the overview; the API independently rejects every train request from a
+ * passenger with 403.
+ */
+export default async function AdminTrainsPage() {
+  const user = await requireDashboardRole(["admin", "counter_staff"], "/dashboard/admin/trains")
+
+  return <TrainsManager currentUser={{ id: user.id, role: user.role }} />
 }

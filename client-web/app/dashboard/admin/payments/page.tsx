@@ -2,13 +2,16 @@ import type { Metadata } from "next"
 import { CreditCard } from "lucide-react"
 
 import { ComingSoon } from "@/components/dashboard/coming-soon"
+import { requireDashboardRole } from "@/lib/dashboard-guard"
 
 export const metadata: Metadata = {
   title: "Payment exceptions · RailBondhu",
   robots: { index: false, follow: false },
 }
 
-export default function AdminPaymentsPage() {
+export default async function AdminPaymentsPage() {
+  await requireDashboardRole(["admin"], "/dashboard/admin/payments")
+
   return (
     <ComingSoon
       eyebrow="Operations · Admin"

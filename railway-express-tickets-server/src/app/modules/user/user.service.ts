@@ -7,7 +7,7 @@ const ROLES: readonly UserRole[] = ["passenger", "counter_staff", "admin"];
  * Narrow whatever the admin plugin stored on `user.role` to a known role. A missing
  * or unrecognised value degrades to the least privileged role instead of failing open.
  */
-function toRole(value: unknown): UserRole {
+export function toRole(value: unknown): UserRole {
   return ROLES.includes(value as UserRole) ? (value as UserRole) : "passenger";
 }
 

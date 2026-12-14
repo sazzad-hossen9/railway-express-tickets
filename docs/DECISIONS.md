@@ -208,6 +208,22 @@ Decisions marked **[assumption]** depend on an unconfirmed product input (see `P
 **Alternatives rejected:** Next-hosted auth (ADR-002, superseded), BFF token exchange (custom crypto), bearer tokens in local storage (XSS exposure).
 **Revisit when:** Better Auth publishes a first-class multi-service session verifier, or API-hosted auth becomes an availability bottleneck.
 
+## ADR-025 — counter_staff manage the trains they create
+
+**Context:** ADR-017 gives `counter_staff` read-only booking access and reserves catalogue writes for admins. In practice the operators who run trains need to register and correct train records themselves, without gaining control of stations, routes, schedules, fares, refunds or user roles. The product owner asked for operator-owned train management.
+**Decision:** `counter_staff` may create trains through `/api/v1/admin/trains`. Each train stores `createdBy` (the Better Auth user id) and a creator snapshot (`createdByName`, `createdByEmail`, `createdByRole`), all written server-side from the verified session. Operators may read, update and soft-disable only trains they created; a train outside their scope answers `404`. `admin` may manage every train, including legacy rows whose `createdBy` is null. Passengers have no access (`403` on the route). Trains are soft-disabled (`active:false`), never hard-deleted, and every mutation emits `train.create` / `train.update` / `train.delete`.
+**Consequences:** ADR-017's "no catalogue writes for staff" is narrowed to trains only; all other catalogue and operations writes remain admin-only. Ownership becomes part of every train query and must be covered by the IDOR matrix. Creator data is duplicated into the domain collection, so a later name/email change does not rewrite history.
+**Alternatives rejected:** Admin-only trains (blocks operators, the original problem); a separate operator role (role taxonomy is fixed at three for v1); client-provided creator fields (spoofable); hard delete (breaks audit and future trip references).
+**Revisit when:** Trains need joint ownership or a transfer workflow, or operators need write access to other catalogue resources.
+
+## ADR-026 — Train service summary before routes and schedules
+
+**Context:** Operators adding a train need to record where it runs from, where it runs to and how long the journey takes. The confirmed data model puts stops and distances in `routes` and departure times in `schedules`, but neither module exists yet and the train form is the only catalogue screen operators can use today.
+**Decision:** Store `fromStation`, `toStation` and `durationMinutes` on the train as a service summary. New trains require all three; the API validates station-name length, distinctness and a 1–2880 minute duration. The values are editable through the same train endpoint and are included in the audit snapshot. They are presentation data, not the booking source of truth: trips, fares and availability will continue to resolve from `routes` and `schedules` when those modules ship.
+**Consequences:** The train record is temporarily denormalised. Legacy trains return `null` for these fields until edited, and the UI labels them "Not set". Search also matches station names. Before trips are generated, the summary must either be migrated into a route or kept as display-only metadata; the database doc and API contract say so explicitly.
+**Alternatives rejected:** Blocking the train form until Stations/Routes ship (operators cannot register trains); free-text fields without validation (dirty data); linking a train to a route now (a train can serve several routes; the relationship belongs on the schedule).
+**Revisit when:** Stations and Routes are implemented (Phase 2), at which point trips and fares must read the route, not this summary.
+
 ---
 
 ## Assumption register

@@ -2,13 +2,16 @@ import type { Metadata } from "next"
 import { Armchair } from "lucide-react"
 
 import { ComingSoon } from "@/components/dashboard/coming-soon"
+import { requireDashboardRole } from "@/lib/dashboard-guard"
 
 export const metadata: Metadata = {
   title: "Coach classes · RailBondhu",
   robots: { index: false, follow: false },
 }
 
-export default function AdminCoachClassesPage() {
+export default async function AdminCoachClassesPage() {
+  await requireDashboardRole(["admin"], "/dashboard/admin/coach-classes")
+
   return (
     <ComingSoon
       eyebrow="Catalogue · Admin"
