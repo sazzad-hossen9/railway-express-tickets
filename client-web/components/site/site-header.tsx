@@ -4,6 +4,9 @@ import Link from "next/link"
 import { useEffect, useState } from "react"
 import { Menu, TrainFront, X } from "lucide-react"
 
+import { SignOutButton } from "@/components/auth/sign-out-button"
+import { useSession } from "@/components/auth/session-provider"
+import { initialsOf } from "@/lib/names"
 import { cn } from "@/lib/utils"
 
 const NAV_LINKS = [
@@ -17,10 +20,15 @@ const NAV_LINKS = [
  * Sticky header from the landing artboard. The bar is solid at the top of the page and
  * turns translucent once the hero photo scrolls underneath it, which is what the file's
  * "blurs on scroll" note asks for.
+ *
+ * The right cluster is session-aware. The signed-in state comes from `/api/v1/me`, so
+ * it is only ever as trusted as the API's answer; while that answer is pending the bar
+ * shows a skeleton rather than a "Log in" link that would flash for a signed-in user.
  */
 export function SiteHeader() {
   const [open, setOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
+  const { user, status } = useSession()
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8)
@@ -61,15 +69,52 @@ export function SiteHeader() {
         </nav>
 
         <div className="hidden items-center gap-5 lg:flex">
-          <Link href="/login" className="text-[15px] font-medium text-ink transition-opacity hover:opacity-70">
-            Log in
-          </Link>
-          <Link
-            href="/signup"
-            className="grid h-[42px] w-[87px] place-items-center rounded-lg border border-line-strong text-[15px] font-medium text-ink transition-colors hover:bg-surface"
-          >
-            Sign up
-          </Link>
+          {status === "loading" ? (
+            <span
+              aria-hidden
+              className="block h-[42px] w-[212px] animate-pulse rounded-lg bg-surface-2 motion-reduce:animate-none"
+            />
+          ) : user ? (
+            <>
+              <Link
+                href="/dashboard"
+                aria-label="Open your dashboard"
+                className="flex items-center gap-3 rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <span
+                  aria-hidden
+                  className="grid size-9 place-items-center rounded-full bg-brand-tint text-[12px] font-semibold text-brand-deep"
+                >
+                  {initialsOf(user.name)}
+                </span>
+                <span className="hidden max-w-[110px] truncate text-[15px] font-medium text-ink 3xl:inline">
+                  {user.name}
+                </span>
+              </Link>
+              <Link
+                href="/dashboard"
+                className="grid h-[42px] place-items-center rounded-lg border border-line-strong px-4 text-[15px] font-medium text-ink transition-colors hover:bg-surface"
+              >
+                Dashboard
+              </Link>
+              <SignOutButton className="text-[15px] font-medium text-ink-muted transition-colors hover:text-ink disabled:opacity-60" />
+            </>
+          ) : (
+            <>
+              <Link
+                href="/sign-in"
+                className="text-[15px] font-medium text-ink transition-opacity hover:opacity-70"
+              >
+                Log in
+              </Link>
+              <Link
+                href="/sign-up"
+                className="grid h-[42px] w-[87px] place-items-center rounded-lg border border-line-strong text-[15px] font-medium text-ink transition-colors hover:bg-surface"
+              >
+                Sign up
+              </Link>
+            </>
+          )}
         </div>
 
         <button
@@ -98,22 +143,54 @@ export function SiteHeader() {
               </Link>
             ))}
           </nav>
-          <div className="mt-4 flex items-center gap-3">
-            <Link
-              href="/login"
-              onClick={() => setOpen(false)}
-              className="grid h-11 flex-1 place-items-center rounded-lg border border-line-strong text-[15px] font-medium text-ink"
-            >
-              Log in
-            </Link>
-            <Link
-              href="/signup"
-              onClick={() => setOpen(false)}
-              className="grid h-11 flex-1 place-items-center rounded-lg border border-line-strong text-[15px] font-medium text-ink"
-            >
-              Sign up
-            </Link>
-          </div>
+
+          {status === "loading" ? (
+            <div className="mt-4 h-11 animate-pulse rounded-lg bg-surface-2 motion-reduce:animate-none" aria-hidden />
+          ) : user ? (
+            <>
+              <div className="mt-4 flex items-center gap-3 border-b border-line pb-4">
+                <span
+                  aria-hidden
+                  className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-tint text-[13px] font-semibold text-brand-deep"
+                >
+                  {initialsOf(user.name)}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-[15px] font-medium text-ink">{user.name}</p>
+                  <p className="truncate text-[13px] text-ink-muted">{user.email}</p>
+                </div>
+              </div>
+              <div className="mt-4 flex items-center gap-3">
+                <Link
+                  href="/dashboard"
+                  onClick={() => setOpen(false)}
+                  className="grid h-11 flex-1 place-items-center rounded-lg bg-brand text-[15px] font-medium text-white"
+                >
+                  Dashboard
+                </Link>
+                <SignOutButton
+                  className="grid h-11 flex-1 place-items-center rounded-lg border border-line-strong text-[15px] font-medium text-ink disabled:opacity-60"
+                />
+              </div>
+            </>
+          ) : (
+            <div className="mt-4 flex items-center gap-3">
+              <Link
+                href="/sign-in"
+                onClick={() => setOpen(false)}
+                className="grid h-11 flex-1 place-items-center rounded-lg border border-line-strong text-[15px] font-medium text-ink"
+              >
+                Log in
+              </Link>
+              <Link
+                href="/sign-up"
+                onClick={() => setOpen(false)}
+                className="grid h-11 flex-1 place-items-center rounded-lg border border-line-strong text-[15px] font-medium text-ink"
+              >
+                Sign up
+              </Link>
+            </div>
+          )}
         </div>
       )}
     </header>

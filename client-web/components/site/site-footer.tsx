@@ -8,7 +8,7 @@ const FOOTER_COLUMNS = [
     links: [
       { label: "Search trains", href: "/search" },
       { label: "My bookings", href: "/bookings" },
-      { label: "Create an account", href: "/signup" },
+      { label: "Create an account", href: "/sign-up" },
     ],
   },
   {

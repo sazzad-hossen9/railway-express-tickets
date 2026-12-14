@@ -1,20 +1,20 @@
-import { MongoClient } from "mongodb";
-import "dotenv/config";
-const client = new MongoClient(process.env.DB_URL as string);
+import { MongoClient, type Db } from "mongodb";
+import { env } from "./env.ts";
 
-export async function connectToMongoDB() {
-  try {
-    await client.connect();
-    console.log("You successfully connected to MongoDB!");
-    return client;
-  } catch (err) {
-    console.dir(err);
-  }
+const DB_NAME = "railwayDB";
+
+// One client per process: Better Auth's Mongo adapter needs the same client to run
+// transactions, and the domain repositories will reuse it later.
+export const mongoClient = new MongoClient(env.dbUrl);
+export const db: Db = mongoClient.db(DB_NAME);
+
+export async function connectToMongoDB(): Promise<Db> {
+  await mongoClient.connect();
+  await db.command({ ping: 1 });
+  console.log(`MongoDB connected (${DB_NAME})`);
+  return db;
 }
 
-export const db = client.db("railwayDB");
-
-// Call this only when your application terminates
-export async function disconnectFromMongoDB() {
-  await client.close();
+export async function disconnectFromMongoDB(): Promise<void> {
+  await mongoClient.close();
 }
