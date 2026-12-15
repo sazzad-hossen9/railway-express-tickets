@@ -25,10 +25,15 @@ const NAV_LINKS = [
  * it is only ever as trusted as the API's answer; while that answer is pending the bar
  * shows a skeleton rather than a "Log in" link that would flash for a signed-in user.
  */
-export function SiteHeader() {
+export function SiteHeader({ activeHref }: Readonly<{ activeHref?: string }>) {
   const [open, setOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const { user, status } = useSession()
+
+  // The current section is passed by the page rather than read from `usePathname` so
+  // the server and client render the same markup. It only styles the link; every
+  // route still enforces its own session and role.
+  const isActive = (href: string) => activeHref === href
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8)
@@ -61,7 +66,11 @@ export function SiteHeader() {
             <Link
               key={link.href}
               href={link.href}
-              className="text-[15px] font-medium text-ink-muted transition-colors hover:text-ink"
+              aria-current={isActive(link.href) ? "page" : undefined}
+              className={cn(
+                "text-[15px] font-medium transition-colors hover:text-ink",
+                isActive(link.href) ? "text-ink" : "text-ink-muted",
+              )}
             >
               {link.label}
             </Link>
@@ -90,6 +99,16 @@ export function SiteHeader() {
                 <span className="hidden max-w-[110px] truncate text-[15px] font-medium text-ink 3xl:inline">
                   {user.name}
                 </span>
+              </Link>
+              <Link
+                href="/bookings"
+                aria-current={isActive("/bookings") ? "page" : undefined}
+                className={cn(
+                  "text-[15px] font-medium transition-colors hover:text-ink",
+                  isActive("/bookings") ? "text-ink" : "text-ink-muted",
+                )}
+              >
+                My bookings
               </Link>
               <Link
                 href="/dashboard"
@@ -137,7 +156,11 @@ export function SiteHeader() {
                 key={link.href}
                 href={link.href}
                 onClick={() => setOpen(false)}
-                className="border-b border-line py-3.5 text-[15px] font-medium text-ink"
+                aria-current={isActive(link.href) ? "page" : undefined}
+                className={cn(
+                  "border-b border-line py-3.5 text-[15px] font-medium",
+                  isActive(link.href) ? "text-brand" : "text-ink",
+                )}
               >
                 {link.label}
               </Link>
@@ -160,17 +183,26 @@ export function SiteHeader() {
                   <p className="truncate text-[13px] text-ink-muted">{user.email}</p>
                 </div>
               </div>
-              <div className="mt-4 flex items-center gap-3">
+              <div className="mt-4 flex flex-col gap-2">
                 <Link
-                  href="/dashboard"
+                  href="/bookings"
                   onClick={() => setOpen(false)}
-                  className="grid h-11 flex-1 place-items-center rounded-lg bg-brand text-[15px] font-medium text-white"
+                  className="grid h-11 place-items-center rounded-lg border border-line-strong text-[15px] font-medium text-ink"
                 >
-                  Dashboard
+                  My bookings
                 </Link>
-                <SignOutButton
-                  className="grid h-11 flex-1 place-items-center rounded-lg border border-line-strong text-[15px] font-medium text-ink disabled:opacity-60"
-                />
+                <div className="flex items-center gap-3">
+                  <Link
+                    href="/dashboard"
+                    onClick={() => setOpen(false)}
+                    className="grid h-11 flex-1 place-items-center rounded-lg bg-brand text-[15px] font-medium text-white"
+                  >
+                    Dashboard
+                  </Link>
+                  <SignOutButton
+                    className="grid h-11 flex-1 place-items-center rounded-lg border border-line-strong text-[15px] font-medium text-ink disabled:opacity-60"
+                  />
+                </div>
               </div>
             </>
           ) : (

@@ -49,6 +49,7 @@ This SRS makes the MVP in `PRD.md` §5 testable. It defines actors, use cases, d
 - **Alternate:** No trips → `200` with empty array (not `404`).
 - **Postconditions:** none (read-only, cacheable for 30 s).
 - **Acceptance:** AC-01..AC-03.
+- **Interim (ADR-027):** until stations, routes, schedules and trips exist, the search screen reads the train catalogue through the provisional `GET /api/v1/trains/search`. It matches `from`/`to` against the train's `fromStation`/`toStation` (case-insensitive exact), returns only active trains with a complete service summary, capped at 50, and shows duration instead of fare or seat availability. Same station twice is `400 VALIDATION_ERROR`. This section of UC-01 is replaced when the dated search ships.
 
 ### UC-02 View seat map
 
@@ -146,6 +147,14 @@ This SRS makes the MVP in `PRD.md` §5 testable. It defines actors, use cases, d
 - Remaining seats per class = total seats − active booking seats (pending or confirmed).
 - Departure must be ≥ now + 30 min (booking cut-off).
 - Results capped at 50 trips.
+
+**Interim catalogue search (ADR-027), replacing the first two bullets until trips exist:**
+
+- `from` and `to` are free-text station names of 2–60 characters, compared case-insensitively and exactly against `trains.fromStation` / `trains.toStation`; user input is escaped, never used as a regex.
+- A train matches when it is `active` and `fromStation`, `toStation` and `durationMinutes` are all set. Legacy rows with a null route are excluded.
+- `from` or `to` may be omitted; supplying only one searches that endpoint. Supplying the same station in both is `400 VALIDATION_ERROR`.
+- `sort ∈ {duration, code}`, default `duration`. Results are capped at 50 trains.
+- The response never contains creator, audit timestamps or inactive rows; fares, departure times and seats are explicitly not part of this contract.
 
 ### 6.2 Reservation (FR-10..FR-12)
 

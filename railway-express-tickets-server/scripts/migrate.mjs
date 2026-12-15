@@ -29,6 +29,9 @@ try {
   const db = client.db(DB_NAME);
   const trains = db.collection("trains");
   const auditlogs = db.collection("auditlogs");
+  const trips = db.collection("trips");
+  const bookings = db.collection("bookings");
+  const bookingseats = db.collection("bookingseats");
 
   const duplicateCodes = await trains
     .aggregate([
@@ -87,6 +90,75 @@ try {
       keys: { at: 1 },
       // 2 years, matching the retention policy.
       options: { name: "retention_ttl", expireAfterSeconds: 60 * 60 * 24 * 730 },
+    },
+    {
+      collection: trips,
+      keys: { trainId: 1, serviceDate: 1 },
+      options: { unique: true, name: "uniq_train_service" },
+    },
+    {
+      collection: trips,
+      keys: { departureAt: 1, status: 1 },
+      options: { name: "by_departure_status" },
+    },
+    {
+      collection: trips,
+      keys: { status: 1, serviceDate: 1 },
+      options: { name: "by_status_date" },
+    },
+    {
+      collection: bookings,
+      keys: { pnr: 1 },
+      options: { unique: true, name: "uniq_pnr" },
+    },
+    {
+      collection: bookings,
+      keys: { userId: 1, createdAt: -1 },
+      options: { name: "by_user_created" },
+    },
+    {
+      collection: bookings,
+      keys: { userId: 1, idempotencyKey: 1 },
+      options: { unique: true, name: "uniq_user_idempotency" },
+    },
+    {
+      collection: bookings,
+      keys: { status: 1, expiresAt: 1 },
+      options: { name: "by_status_expiry" },
+    },
+    {
+      collection: bookings,
+      keys: { tripId: 1, status: 1 },
+      options: { name: "by_trip_status" },
+    },
+    {
+      collection: bookings,
+      keys: { "contact.email": 1, createdAt: -1 },
+      options: { name: "by_contact_created" },
+    },
+    {
+      collection: bookingseats,
+      keys: { tripId: 1, seatId: 1 },
+      options: {
+        unique: true,
+        name: "uniq_trip_seat_active",
+        partialFilterExpression: { active: true },
+      },
+    },
+    {
+      collection: bookingseats,
+      keys: { bookingId: 1 },
+      options: { name: "by_booking" },
+    },
+    {
+      collection: bookingseats,
+      keys: { tripId: 1, active: 1 },
+      options: { name: "by_trip_active" },
+    },
+    {
+      collection: bookingseats,
+      keys: { seatId: 1, createdAt: -1 },
+      options: { name: "by_seat_created" },
     },
   ];
 

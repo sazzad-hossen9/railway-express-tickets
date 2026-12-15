@@ -8,8 +8,11 @@ import { toRole } from "../user/user.service.ts";
 import type {
   CreateTrainInput,
   ListTrainsQuery,
+  PublicTrainDto,
+  SearchTrainsQuery,
   TrainDto,
   TrainListResult,
+  TrainStationDto,
   UpdateTrainInput,
 } from "./train.interface.ts";
 import type { Train, TrainDocument } from "./train.model.ts";
@@ -93,6 +96,51 @@ function toTrainDto(doc: TrainDocument): TrainDto {
     createdAt: createdAtDate.toISOString(),
     updatedAt: updatedAtDate.toISOString(),
   };
+}
+
+/** Hard cap for the public search payload (BUSINESS_LOGIC.md §12 search cap). */
+const PUBLIC_SEARCH_LIMIT = 50;
+
+function toPublicTrainDto(doc: TrainDocument): PublicTrainDto | null {
+  if (
+    typeof doc.fromStation !== "string" ||
+    typeof doc.toStation !== "string" ||
+    typeof doc.durationMinutes !== "number"
+  ) {
+    return null;
+  }
+
+  return {
+    id: doc._id.toString(),
+    code: doc.code,
+    name: doc.name,
+    fromStation: doc.fromStation,
+    toStation: doc.toStation,
+    durationMinutes: doc.durationMinutes,
+  };
+}
+
+/**
+ * Interim public search over the train service summary (ADR-027). No auth, no
+ * ownership scope: only active trains with a complete route summary are visible.
+ */
+export async function searchPublicTrains(
+  query: SearchTrainsQuery,
+): Promise<PublicTrainDto[]> {
+  const docs = await trainRepository.searchPublicTrains({
+    from: query.from,
+    to: query.to,
+    sort: query.sort,
+    limit: PUBLIC_SEARCH_LIMIT,
+  });
+
+  return docs
+    .map(toPublicTrainDto)
+    .filter((item): item is PublicTrainDto => item !== null);
+}
+
+export async function listPublicStations(): Promise<TrainStationDto[]> {
+  return trainRepository.listStationFacets();
 }
 
 function canManage(actor: AuthContext, doc: TrainDocument): boolean {

@@ -226,6 +226,42 @@ Decisions marked **[assumption]** depend on an unconfirmed product input (see `P
 
 ---
 
+## ADR-027 — Interim public train search over the catalogue
+
+**Context:** The Figma search results screen (`2 · Results — Desktop` `25:4`, `2 · Results — Mobile` `26:565`, plus the filters and edit-search sheets) assumes dated trips with fares, departure times and live seat counts. None of those exist: `stations`, `routes`, `schedules`, `trips` and `fares` are all still unimplemented, and the only searchable data is the train service summary added in ADR-026. The product still needs a working, honest search screen so the landing search bar and navigation lead somewhere real.
+**Decision:** Ship a provisional, unauthenticated search over the train catalogue:
+- `GET /api/v1/trains/search` returns active trains whose `fromStation`, `toStation` and `durationMinutes` are all set. `from`/`to` are optional, case-insensitive exact matches (escaped, anchored); the same station twice is a `400`. Sort is `duration` (default) or `code`. The payload is capped at 50 rows and exposes only `id`, `code`, `name`, `fromStation`, `toStation`, `durationMinutes` — no creator, audit fields or inactive rows.
+- `GET /api/v1/trains/stations` returns the station names and train counts derived from the same rows, for the datalist and empty-state suggestions.
+- The `/search` page reuses the Figma layout (nav, search bar, ticket cards with perforation/notches, desktop filter panel, mobile summary + edit/filter/sort sheets) but replaces fare, class, departure and seat facets with duration bands. Cards say "Booking opens soon" instead of offering a fake seat picker. Sorting and filtering are also written to the URL so a result is shareable.
+- Guests may search; the API has no auth guard and the screen never calls `/api/v1/me`. Booking CTAs remain absent until trips exist.
+**Consequences:** Search works today against real data, and the UI never states a fare, departure time or seat count it cannot verify (AGENTS.md invariants 3 and 4). The endpoint is explicitly interim: when trips and fares ship, `/search` moves to the documented dated search and these two routes are removed or demoted, with an API contract change in the same PR. Search traffic is public and cacheable (`s-maxage=30` for results, `300` for stations); no PII is involved. Rate limiting still waits on `G-01`; until then the query is bounded (escaped anchored match, `limit 50`, no `$where`) and the station facet runs over active rows only.
+**Alternatives rejected:** Building stations/routes/schedules/trips/fares first (blocks the screen for several phases); faking fares and seats in the UI (misleads passengers, breaks the no-invented-requirements rule); returning the admin DTO minus `createdBy` (still leaks audit timestamps and requires per-field maintenance); requiring sign-in (UC-01 makes search guest-accessible).
+**Revisit when:** `GET /trips` dated search is implemented (Phase 2), or the catalogue grows past 50 matches for a single query.
+
+---
+
+## ADR-028 — Provisional trips, derived seat inventory and the passenger booking flow
+
+**Context:** The Figma booking flow (`3 · Seat selection`, `4 · Passenger details`, `5 · Review`, `6 · Confirmation`) needs a dated trip, three travel classes with fares, a seat map and a booking write. Only `trains` (with the ADR-026 service summary) exists: `stations`, `routes`, `schedules`, `coaches`, `seats`, `coachclasses` and `fares` are unimplemented, and online payment is deliberately deferred. The product still needs the whole passenger journey except payment, without inventing a fare the server cannot compute or a seat it cannot guarantee.
+
+**Decision:** Ship provisional trips and seat inventory derived from the train summary, plus the first real booking write:
+
+- **Trip:** `GET /api/v1/trips?trainId=&serviceDate=` opens the trip lazily (unique `uniq_train_service` on `{trainId, serviceDate}`), guest-readable, for an active train whose `fromStation`, `toStation` and `durationMinutes` are set. `serviceDate` is `YYYY-MM-DD` in `Asia/Dhaka`, bounded to today … today+30 (provisional `D6`). Departure is fixed at 08:00 Asia/Dhaka, arrival is departure + `durationMinutes`, booking closes 30 minutes before departure. The trip snapshots train code/name, stations and duration so a later train edit cannot rewrite a sold journey.
+- **Seat inventory:** `trip.layout.ts` defines `AC_CHAIR` (1 coach, 10×4 rows/columns), `SNIGDHA` (2 coaches, 10×4) and `SHOVAN` (2 coaches, 12×4). Coach codes are `A1`, `S1`/`S2`, `SH1`/`SH2`; seat labels are `row + letter`. A seat id is the first 24 hex characters of `sha256("{tripId}:{classCode}:{coachCode}:{label}")`, so ids are stable across reads and valid ObjectIds on the wire. Fare per seat is `max(1000, round(durationMinutes × ratePerMinutePoisha / 100) × 100)` (rates 320/225/100) — always integer poisha, always at or above the gateway minimum. The layout is recomputed on every read and on booking creation, so the map and the reservation cannot disagree.
+- **Reads:** `GET /api/v1/trips/:tripId` and `GET /api/v1/trips/:tripId/seat-map?classCode=` are public and carry no passenger data. Seat status comes from the active `bookingseats` rows: `AVAILABLE`, `RESERVED` (pending booking, with `paymentExpiresAt`) or `BOOKED` (confirmed).
+- **Write:** `POST /api/v1/bookings` (session + Origin check) requires `Idempotency-Key`. One transaction inserts the booking and one `active:true` `bookingseats` row per seat; the partial unique index `bookingseats {tripId, seatId} where active:true` remains the only double-booking guarantee, with a pre-check that only turns a race into a clean `409 SEAT_UNAVAILABLE`. Rules: 1–6 seats, distinct seat ids, a single class, server-computed total, `expectedTotalPoisha` mismatch → `409 STATE_CONFLICT` reason `PRICE_MISMATCH`, more than 3 unpaid bookings → `409` reason `UNPAID_BOOKING_LIMIT`, trips inside the 30-minute cutoff → `409` reason `TRIP_NOT_BOOKABLE`. `expiresAt = min(now + 10 min, departure − 30 min)`. The same key with the same fingerprint replays `200` with `Idempotency-Replayed: true`; a different payload under that key is `422 IDEMPOTENCY_MISMATCH`. A PNR is 10 characters from an unambiguous alphabet and is retried up to 3 times on collision.
+- **Expiry and cancellation:** expiry is lazy. Every trip, seat-map and booking read releases expired `PENDING_PAYMENT` bookings (booking row plus its seat rows) before answering; no sweeper job exists yet. Cancelling is allowed only while `PENDING_PAYMENT`, runs as a conditional update plus seat release in one transaction, and answers `409 STATE_CONFLICT` otherwise. A passenger owns only their own bookings; `counter_staff` and `admin` may read any booking; a foreign id answers `404`.
+- **Payment:** not implemented. There is no `POST /bookings/:id/payments`, no gateway call and no `CONFIRMED` transition yet, so a booking stays `PENDING_PAYMENT` until the passenger cancels or the window lapses. The client says so explicitly instead of implying a charge.
+- **Client:** `/trains/[id]` (date, class, seat map) → `/bookings/new` (passengers and contact, signed in) → `/bookings/new/review` (confirm) → `/bookings/[id]` (PNR, hold countdown, cancel); `/bookings` lists and filters the caller's bookings. The draft lives in `sessionStorage` and is not a reservation; the create call re-prices and re-checks everything. One idempotency key is reused per draft fingerprint so a retry after a dropped response cannot create a second booking.
+
+**Consequences:** The passenger journey works end to end against real data, and no invariant is weakened: money is still server-computed integer poisha, the partial unique index still decides who gets a seat, and state never moves backwards. The cost is provisional data that must be replaced: when `coaches`/`seats`/`fares`/`schedules` ship, real seat documents must be seeded with these same ids (or existing bookings lose their map) and the table in `trip.layout.ts` deleted. The 30-day horizon is a provisional reading of `D6`. `ACTIVE_SEAT_LIMIT` from `API_SPECIFICATION.md §3.2` is not enforced yet; only the unpaid-booking limit is. Lazily releasing seats means an untouched trip can show a stale count until someone reads it, which is acceptable while no payment exists.
+
+**Alternatives rejected:** Faking fares or seat counts in the UI (breaks invariants 3 and 4 and misleads passengers); a pre-checkout hold collection (ADR-020 rejects holds); client-supplied totals (invariant 3); a trip-generation job before schedules exist (nothing to generate from); blocking booking until the whole catalogue ships (loses the deliverable the product asked for).
+
+**Revisit when:** `stations`/`routes`/`schedules`/`coaches`/`seats`/`fares` land (Phase 2), payment and confirmation land (Phase 3), or `D6` closes at 60 days.
+
+---
+
 ## Assumption register
 
 | ID | Assumption | ADR | Revisit trigger |
@@ -243,6 +279,8 @@ Decisions marked **[assumption]** depend on an unconfirmed product input (see `P
 | A11 | Email verification not required to book | 024 | Fraud/contactability issues |
 | A12 | No pre-checkout seat hold; reservation starts at booking creation | 020 | Selection loss harms conversion |
 | A13 | MongoDB selected on team familiarity | 021 | Integrity incident or reporting need |
+| A14 | Trip horizon is 30 days and departure is provisionally 08:00 Asia/Dhaka until schedules ship | 028 | `D6` closes at 60 days, or schedules provide real times |
+| A15 | Seat inventory and fares are derived from the trip layout, not catalogue documents | 028 | `coaches`/`seats`/`fares` collections ship |
 
 ## Open decisions (must close before the related phase)
 

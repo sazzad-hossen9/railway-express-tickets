@@ -55,3 +55,29 @@ export interface TrainListResult {
   nextCursor: string | null;
   hasMore: boolean;
 }
+
+export type TrainSearchSort = "duration" | "code";
+
+/**
+ * Public search card (ADR-027). Deliberately excludes the creator snapshot, audit
+ * timestamps and inactive rows so unauthenticated reads expose only catalogue data.
+ */
+export interface PublicTrainDto {
+  id: string;
+  code: string;
+  name: string;
+  fromStation: string;
+  toStation: string;
+  durationMinutes: number;
+}
+
+export interface SearchTrainsQuery {
+  from?: string;
+  to?: string;
+  sort: TrainSearchSort;
+}
+
+export interface TrainStationDto {
+  name: string;
+  trainCount: number;
+}

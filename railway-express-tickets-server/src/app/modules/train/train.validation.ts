@@ -67,6 +67,19 @@ export const trainIdParamsSchema = z.object({
     .regex(/^[0-9a-fA-F]{24}$/, "Train id must be a 24-character hex id."),
 });
 
+export const searchTrainsQuerySchema = z
+  .object({
+    from: stationField.optional(),
+    to: stationField.optional(),
+    sort: z
+      .enum(["duration", "code"], { message: "sort must be duration or code." })
+      .default("duration"),
+  })
+  .refine((value) => !sameStation(value.from, value.to), {
+    message: "From and To stations must be different.",
+    path: ["to"],
+  });
+
 export const listTrainsQuerySchema = z.object({
   active: z
     .enum(["true", "false"], { message: "active must be true or false." })

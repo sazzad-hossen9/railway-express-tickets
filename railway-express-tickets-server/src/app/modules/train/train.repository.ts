@@ -53,6 +53,82 @@ export async function listTrains(filter: TrainListFilter): Promise<TrainDocument
   return TrainModel.find(query).sort({ createdAt: -1, _id: -1 }).limit(filter.limit + 1).exec();
 }
 
+export interface PublicTrainFilter {
+  from?: string;
+  to?: string;
+  sort: "duration" | "code";
+  limit: number;
+}
+
+export interface StationFacetRow {
+  name: string;
+  trainCount: number;
+}
+
+/**
+ * Active trains that have the full service summary. Legacy rows with null route
+ * fields cannot answer a route search and stay out of the public endpoint (ADR-027).
+ */
+export async function searchPublicTrains(
+  filter: PublicTrainFilter,
+): Promise<TrainDocument[]> {
+  const query: QueryFilter<Train> = {
+    active: true,
+    fromStation: { $ne: null },
+    toStation: { $ne: null },
+    durationMinutes: { $ne: null },
+  };
+
+  // Anchored, escaped exact match keeps user input literal (no regex injection).
+  if (filter.from) {
+    query.fromStation = {
+      $regex: `^${escapeRegex(filter.from)}$`,
+      $options: "i",
+    };
+  }
+  if (filter.to) {
+    query.toStation = {
+      $regex: `^${escapeRegex(filter.to)}$`,
+      $options: "i",
+    };
+  }
+
+  const sort: Record<string, 1> =
+    filter.sort === "code" ? { code: 1 } : { durationMinutes: 1, code: 1 };
+
+  return TrainModel.find(query).sort(sort).limit(filter.limit).exec();
+}
+
+export async function listStationFacets(): Promise<StationFacetRow[]> {
+  const rows = await TrainModel.aggregate<{
+    _id: string;
+    name: string;
+    trainCount: number;
+  }>([
+    {
+      $match: {
+        active: true,
+        fromStation: { $type: "string" },
+        toStation: { $type: "string" },
+      },
+    },
+    { $project: { stations: ["$fromStation", "$toStation"] } },
+    { $unwind: "$stations" },
+    { $match: { stations: { $type: "string", $ne: "" } } },
+    {
+      $group: {
+        _id: { $toLower: "$stations" },
+        name: { $first: "$stations" },
+        trainCount: { $sum: 1 },
+      },
+    },
+  ]).exec();
+
+  return rows
+    .map((row) => ({ name: row.name, trainCount: row.trainCount }))
+    .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+}
+
 export async function findTrainById(id: string): Promise<TrainDocument | null> {
   return TrainModel.findById(id).exec();
 }

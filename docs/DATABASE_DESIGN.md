@@ -145,7 +145,7 @@ Trip {
 
 Rules: `departureAt` derived from `serviceDate` + schedule time + route offsets; `{scheduleId, serviceDate}` unique makes trip generation idempotent.
 
-Indexes: `{scheduleId:1, serviceDate:1}` ★; `{departureAt:1, status:1}`; `{routeId:1, departureAt:1}`; `{status:1, serviceDate:1}`.
+**Implemented now (ADR-028, provisional):** `schedules` and `routes` do not exist, so a trip is keyed by the train instead: `{trainId, trainCode, trainName, fromStation, toStation, durationMinutes, serviceDate, departureAt, arrivalAt, status}`. The train summary is snapshotted so a later train edit cannot rewrite a sold journey. A trip is created lazily on the first read of `(trainId, serviceDate)`, departure is 08:00 Asia/Dhaka and `arrivalAt = departureAt + durationMinutes`. Indexes are `{trainId:1, serviceDate:1}` ★ `uniq_train_service`, `{departureAt:1, status:1}` and `{status:1, serviceDate:1}`. Seat inventory and fares are **not** stored per trip; they are derived (see §3.9).
 
 ### 3.8 `fares`
 
@@ -164,6 +164,8 @@ Indexes: `{routeId:1, fromSeq:1, toSeq:1, classCode:1}` ★. Fare edits do not a
 There is no seat-lock collection in v1. A seat is `AVAILABLE` when no active `BookingSeat` references it, `RESERVED` when the owning booking is `PENDING_PAYMENT`, and `BOOKED` when the booking is `CONFIRMED`.
 
 Deferring pre-checkout holds (ADR-020) removes an entire collection, its TTL index and its expiry job. The `BookingSeat` partial unique index remains the single source of truth. If holds return, they must be a separate collection with `{tripId, seatId}` unique — never a counter.
+
+**Provisional inventory (ADR-028):** until `coaches`, `seats` and `fares` exist, the set of sellable seats is derived per trip by `trip.layout.ts` — `AC_CHAIR` 1 coach × 10 rows × 4 columns, `SNIGDHA` 2 × 10 × 4, `SHOVAN` 2 × 12 × 4. A seat id is `sha256("{tripId}:{classCode}:{coachCode}:{label}")` sliced to 24 hex characters; the coach-qualified label on bookings is `${coachCode}-${label}` (e.g. `S1-1A`). Fares are `max(1000, round(durationMinutes × rate / 100) × 100)` poisha per class (320 / 225 / 100 per minute). No seat row is written until it is held: `bookingseats` stays the only per-seat record, so "no active row" still means "free".
 
 ### 3.10 `bookings`
 
@@ -198,6 +200,8 @@ Indexes:
 - `{refundEligible:1, refundReason:1, cancelledAt:-1}` — refund queue
 - partial `{status:1}` where `status='PAYMENT_EXCEPTION'` — exception console
 
+**Implemented now (ADR-028):** `bookings` stores everything in the block above except `routeId`, `fromSeq`, `toSeq`, `fromStationId`, `toStationId` and the duplicated `departureAt`/`arrivalAt` (they live in `tripSnapshot`), plus `idempotencyKey` and `idempotencyFingerprint` (a SHA-256 of the request body, sorted by seat id). Created indexes: `{pnr:1}` ★ `uniq_pnr`, `{userId:1, createdAt:-1}`, `{userId:1, idempotencyKey:1}` ★ `uniq_user_idempotency`, `{status:1, expiresAt:1}`, `{tripId:1, status:1}`, `{contact.email:1, createdAt:-1}`. The refund-queue and `PAYMENT_EXCEPTION` indexes are deferred to the payment phase. Pending bookings expire lazily: every read releases rows whose `expiresAt` has passed. Payment is not implemented, so `CONFIRMED`, `PAYMENT_EXCEPTION` and `REFUNDED` are still unreachable states.
+
 ### 3.11 `bookingseats`
 
 ```ts
@@ -215,6 +219,8 @@ Indexes:
 - `{bookingId:1}`; `{tripId:1, active:1}`; `{seatId:1, createdAt:-1}`.
 
 Partial (not plain) unique because released rows are kept for audit.
+
+**Implemented now (ADR-028):** rows also store `coachCode` and a coach-qualified `seatLabel` (`S1-1A`), because the derived layout has no `seats` collection to join. `active:false` plus `releasedAt` marks a released seat; rows are updated, never deleted, so the index history is auditable. Indexes match the block above.
 
 ### 3.12 `payments`
 
@@ -341,10 +347,12 @@ Indexes: `{status:1, nextAttemptAt:1}`; `{createdAt:-1}`.
 | --- | --- | --- |
 | One active reservation per seat | `bookingseats {tripId,seatId}` partial unique `active:true` | Double booking, including during payment |
 | One trip per schedule/date | `trips {scheduleId,serviceDate}` unique | Duplicate trip generation |
+| One trip per train/date (ADR-028) | `trips {trainId,serviceDate}` unique | Duplicate trips from the lazy upsert |
 | One payment per tran_id | `payments {tranId}` unique | Duplicate gateway orders |
 | One ticket per booking | `tickets {bookingId}` unique | Double ticket issuance |
 | Unique PNR | `bookings {pnr}` unique | Reference collisions |
 | Idempotent mutation | `idempotencykeys {userId,key,route}` unique | Double booking on retry |
+| Idempotent booking create (ADR-028) | `bookings {userId,idempotencyKey}` unique | Double booking on a retried create |
 
 ## 5. Authentication collections (Better Auth)
 
@@ -378,11 +386,14 @@ Rules:
 
 Rules: reads inside a transaction use the session; no external HTTP calls inside a transaction (gateway calls happen before/after); transactions have a 5 s `maxTimeMS`; write conflicts are surfaced as `409 STATE_CONFLICT` after one retry.
 
+**Implemented now (ADR-028):** create and cancel run in `session.withTransaction` exactly as above. Expiry is a separate short transaction per booking, triggered by a read rather than a job: booking `PENDING_PAYMENT → EXPIRED` and its seat rows set `active:false` together. A duplicate-key error on `bookingseats` ends the transaction and is reported as `409 SEAT_UNAVAILABLE`; a duplicate `pnr` retries with a fresh reference (up to 3 attempts); a duplicate `idempotencyKey` returns the winner's booking.
+
+
 ## 7. Data lifecycle
 
 | Data | Retention | Mechanism |
 | --- | --- | --- |
-| Pending bookings | 10 min | `expiresAt` + sweeper; seats released |
+| Pending bookings | 10 min | `expiresAt`; released lazily on the next read (ADR-028), sweeper when the payment phase lands |
 | Idempotency keys | 24 h | TTL |
 | Email outbox | 90 days after `SENT` | Scheduled cleanup |
 | Audit logs | 2 years | TTL |

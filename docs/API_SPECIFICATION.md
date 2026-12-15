@@ -102,91 +102,78 @@ Query: `query?` (2–60 chars, name/code/city), `limit` (1–50, default 20).
 
 Cache: `public, s-maxage=3600`.
 
-### 2.2 `GET /trips`
+### 2.2 `GET /trips` — provisional (ADR-028)
 
-Search dated trips.
+> **Provisional.** Stations, routes and schedules do not exist yet, so a trip is looked up by catalogue train and date instead of by station pair. When they ship, this section returns to the dated station-pair search (`from`, `to`, `date`, `classCode`) and the `trainId` form is removed with a contract change.
 
 | Query | Type | Rules |
 | --- | --- | --- |
-| `from` | ObjectId | required, active station |
-| `to` | ObjectId | required, ≠ `from` |
-| `date` | `YYYY-MM-DD` | required, today ≤ date ≤ today+30 |
-| `classCode?` | string | filter classes returned |
+| `trainId` | ObjectId | required, active train with `fromStation`, `toStation` and `durationMinutes` set |
+| `serviceDate` | `YYYY-MM-DD` | required, today ≤ date ≤ today + 30 (Asia/Dhaka) |
 
-```json
-{
-  "data": [
-    {
-      "tripId": "665d...",
-      "train": { "code": "701", "name": "Subarna Express" },
-      "route": { "id": "665b...", "name": "Dhaka–Chattogram" },
-      "serviceDate": "2026-12-10",
-      "departureAt": "2026-12-10T06:00:00.000Z",
-      "arrivalAt": "2026-12-10T12:30:00.000Z",
-      "durationMinutes": 390,
-      "from": { "stationId": "665a...", "name": "Dhaka", "seq": 1 },
-      "to": { "stationId": "665a2...", "name": "Chattogram", "seq": 4 },
-      "classes": [
-        { "classCode": "AC_CHAIR", "name": "AC Chair", "farePoisha": 125000, "seatsAvailable": 42 }
-      ]
-    }
-  ],
-  "meta": { "date": "2026-12-10", "count": 1 }
-}
-```
+The trip is created lazily on the first read of `(trainId, serviceDate)`, departures are provisionally 08:00 Asia/Dhaka and arrival is departure + `durationMinutes`. Returns the same object as §2.3 in `data`. Guests allowed; `Cache-Control: no-cache` because availability changes with every booking.
 
-Cache: `public, s-maxage=30, stale-while-revalidate=60`. `seatsAvailable` is a snapshot; the seat map is authoritative.
+Errors: `400 VALIDATION_ERROR` (malformed id, impossible/out-of-horizon date, unknown `classCode`), `404 NOT_FOUND` when the train is unknown, inactive or missing its service summary.
 
 ### 2.3 `GET /trips/:tripId`
 
-Returns trip detail with stop sequence and per-class availability. Guests allowed.
+Trip detail with per-class fares and availability. Guests allowed.
 
 ```json
 {
   "data": {
-    "tripId": "665d...",
+    "tripId": "6b2102589087d2cd5d787680",
     "status": "SCHEDULED",
-    "train": { "code": "701", "name": "Subarna Express" },
-    "serviceDate": "2026-12-10",
-    "departureAt": "2026-12-10T06:00:00.000Z",
-    "arrivalAt": "2026-12-10T12:30:00.000Z",
-    "stops": [
-      { "stationId": "665a...", "name": "Dhaka", "seq": 1, "arrivalAt": null, "departureAt": "2026-12-10T06:00:00.000Z" },
-      { "stationId": "665a1...", "name": "Comilla", "seq": 2, "arrivalAt": "2026-12-10T08:05:00.000Z", "departureAt": "2026-12-10T08:10:00.000Z" }
-    ],
-    "classes": [{ "classCode": "AC_CHAIR", "farePoisha": 125000, "seatsAvailable": 42 }],
-    "bookingCutoffAt": "2026-12-10T05:30:00.000Z"
+    "serviceDate": "2026-12-16",
+    "departureAt": "2026-12-16T02:00:00.000Z",
+    "arrivalAt": "2026-12-16T11:50:00.000Z",
+    "bookingCutoffAt": "2026-12-16T01:30:00.000Z",
+    "bookable": true,
+    "train": { "id": "6b204df0316c1a1b81d2cefd", "code": "NOSTRUD23", "name": "Hanae Mcfarland" },
+    "from": { "name": "dhaka" },
+    "to": { "name": "jamalpur" },
+    "durationMinutes": 590,
+    "classes": [
+      { "classCode": "AC_CHAIR", "name": "AC Chair", "farePoisha": 188800, "seatsAvailable": 40, "totalSeats": 40 },
+      { "classCode": "SNIGDHA", "name": "Snigdha", "farePoisha": 132800, "seatsAvailable": 80, "totalSeats": 80 },
+      { "classCode": "SHOVAN", "name": "Shovan", "farePoisha": 59000, "seatsAvailable": 96, "totalSeats": 96 }
+    ]
   }
 }
 ```
+
+`bookable` is false when the trip is not `SCHEDULED`, the train is inactive, the 30-minute cutoff has passed or the date is outside the horizon. Fares and seats are derived from the provisional layout (ADR-028); the seat map below is authoritative for individual seats.
 
 ### 2.4 `GET /trips/:tripId/seat-map`
 
-Query: `classCode` (required). Guest-readable.
+Query: `classCode` (required, one of `AC_CHAIR`, `SNIGDHA`, `SHOVAN`). Guest-readable.
 
 ```json
 {
   "data": {
-    "tripId": "665d...",
-    "classCode": "AC_CHAIR",
+    "tripId": "6b2102589087d2cd5d787680",
+    "classCode": "SNIGDHA",
+    "className": "Snigdha",
+    "farePoisha": 132800,
     "coaches": [
       {
-        "code": "A1",
+        "code": "S1",
         "rows": 10,
         "columns": 4,
         "seats": [
-          { "seatId": "665c...", "label": "1A", "row": 1, "column": 1, "status": "AVAILABLE" },
-          { "seatId": "665c1...", "label": "1B", "row": 1, "column": 2, "status": "RESERVED", "paymentExpiresAt": "2026-12-08T10:24:00.000Z" },
-          { "seatId": "665c2...", "label": "1C", "row": 1, "column": 3, "status": "BOOKED" }
+          { "seatId": "9f1c...", "label": "1A", "row": 1, "column": 1, "status": "AVAILABLE" },
+          { "seatId": "4b7e...", "label": "1B", "row": 1, "column": 2, "status": "RESERVED", "paymentExpiresAt": "2026-12-15T15:13:00.000Z" },
+          { "seatId": "a02d...", "label": "1C", "row": 1, "column": 3, "status": "BOOKED" }
         ]
       }
     ],
-    "updatedAt": "2026-12-08T10:13:00.000Z"
+    "updatedAt": "2026-12-15T15:03:00.000Z"
   }
 }
 ```
 
-`status ∈ {AVAILABLE, RESERVED, BOOKED}`. `RESERVED` means a `PENDING_PAYMENT` booking owns the seat until `paymentExpiresAt`; `BOOKED` means `CONFIRMED`. Cache: `no-cache`.
+`status ∈ {AVAILABLE, RESERVED, BOOKED}`. `RESERVED` means a `PENDING_PAYMENT` booking owns the seat until `paymentExpiresAt`; `BOOKED` means `CONFIRMED` and is unreachable until payment ships. Seat ids are deterministic per `(trip, class, coach, label)` (ADR-028); the coach-qualified label used on bookings is `{coach.code}-{label}`, e.g. `S1-1A`. Cache: `no-cache`. Unknown `classCode` → `400 VALIDATION_ERROR`; unknown trip → `404 NOT_FOUND`.
+
 
 ### 2.5 `GET /tickets/verify?token=`
 
@@ -208,6 +195,46 @@ Public, minimal disclosure. `token` is the signed ticket token (≤ 2048 chars).
 
 Invalid signature returns `400 INVALID_TICKET` (with `valid:false` only for well-formed but unusable tickets, e.g. `OUT_OF_WINDOW`). Never returns email, phone, ID number or payment data.
 
+### 2.6 `GET /trains/search` and `GET /trains/stations` — provisional (ADR-027)
+
+> **Provisional.** These two routes exist only until dated trip search (`§2.2`) ships. They read the train service summary, not trips, and expose no fares or seats. Removing or changing them is a breaking contract change and must be announced with the `/trips` release.
+
+`/trains/search` query:
+
+| Query | Type | Rules |
+| --- | --- | --- |
+| `from?` | string | 2–60 chars, case-insensitive exact station match |
+| `to?` | string | 2–60 chars, case-insensitive exact station match, must differ from `from` |
+| `sort?` | `duration` \| `code` | default `duration` |
+
+Only `active` trains whose `fromStation`, `toStation` and `durationMinutes` are all set are returned; legacy rows with a null route are excluded. The result set is capped at 50 rows.
+
+```json
+{
+  "data": [
+    {
+      "id": "6b204df0316c1a1b81d2cefd",
+      "code": "NOSTRUD23",
+      "name": "Hanae Mcfarland",
+      "fromStation": "dhaka",
+      "toStation": "jamalpur",
+      "durationMinutes": 590
+    }
+  ],
+  "meta": { "count": 1, "sort": "duration", "limit": 50 }
+}
+```
+
+Same station twice returns `400 VALIDATION_ERROR`. No creator, audit timestamps or inactive rows are ever returned. Cache: `public, s-maxage=30, stale-while-revalidate=60`.
+
+`/trains/stations` returns the distinct station names and how many active trains mention each, sorted by name:
+
+```json
+{ "data": [{ "name": "dhaka", "trainCount": 1 }, { "name": "jamalpur", "trainCount": 1 }], "meta": { "count": 2 } }
+```
+
+Cache: `public, s-maxage=300, stale-while-revalidate=600`.
+
 ---
 
 ## 3. Passenger endpoints
@@ -222,19 +249,19 @@ All require a session. Ownership is enforced on every lookup; foreign resources 
 
 ### 3.2 `POST /bookings`
 
-Headers: `Idempotency-Key` **required**.
+Headers: `Idempotency-Key` **required** (8–100 chars of letters, digits, `.`, `-`, `_`, `:`).
 
 Seat selection happens client-side; this call is the first server write and reserves the seats atomically. There is no hold to create or release.
 
 ```json
 {
-  "tripId": "665d...",
+  "tripId": "6b2102589087d2cd5d787680",
   "passengers": [
-    { "seatId": "665c...", "name": "A. Rahman", "age": 34, "gender": "MALE", "idNumber": "1990123456789" },
-    { "seatId": "665c1...", "name": "S. Rahman", "age": 31, "gender": "FEMALE" }
+    { "seatId": "9f1c...", "name": "A. Rahman", "age": 34, "gender": "MALE", "idNumber": "1990123456789" },
+    { "seatId": "4b7e...", "name": "S. Rahman", "age": 31, "gender": "FEMALE" }
   ],
   "contact": { "email": "a@example.com", "phone": "+8801712345678" },
-  "expectedTotalPoisha": 250000
+  "expectedTotalPoisha": 265600
 }
 ```
 
@@ -247,10 +274,10 @@ Seat selection happens client-side; this call is the first server write and rese
 | `gender` | `MALE\|FEMALE\|OTHER` |
 | `idNumber?` | 4–30 alphanumeric |
 | `contact.email` | valid, normalized lowercase |
-| `contact.phone` | E.164 or `01XXXXXXXXX`, normalized |
-| `expectedTotalPoisha?` | If present and ≠ server total → `409 STATE_CONFLICT` |
+| `contact.phone` | E.164 or `01XXXXXXXXX`, normalized to `+8801…` |
+| `expectedTotalPoisha?` | If present and ≠ server total → `409 STATE_CONFLICT` `PRICE_MISMATCH` |
 
-`201`:
+`201` (a replay of the same key answers `200` with the identical body and `Idempotency-Replayed: true`):
 
 ```json
 {
@@ -258,36 +285,62 @@ Seat selection happens client-side; this call is the first server write and rese
     "id": "665e...",
     "pnr": "7K4M2P9XQZ",
     "status": "PENDING_PAYMENT",
-    "tripId": "665d...",
-    "classCode": "AC_CHAIR",
-    "seats": [{ "seatId": "665c...", "label": "A1-1A" }],
-    "passengers": [{ "name": "A. Rahman", "age": 34, "gender": "MALE", "seatLabel": "A1-1A", "farePoisha": 125000 }],
-    "totalAmountPoisha": 250000,
+    "trip": {
+      "trainCode": "NOSTRUD23",
+      "trainName": "Hanae Mcfarland",
+      "fromName": "dhaka",
+      "toName": "jamalpur",
+      "serviceDate": "2026-12-16",
+      "departureAt": "2026-12-16T02:00:00.000Z",
+      "arrivalAt": "2026-12-16T11:50:00.000Z",
+      "durationMinutes": 590
+    },
+    "classCode": "SNIGDHA",
+    "className": "Snigdha",
+    "seats": [{ "seatId": "9f1c...", "label": "S1-1A", "coachCode": "S1" }],
+    "seatCount": 1,
+    "totalAmountPoisha": 132800,
+    "expiresAt": "2026-12-15T15:13:00.000Z",
+    "createdAt": "2026-12-15T15:03:00.000Z",
+    "passengers": [{ "name": "A. Rahman", "age": 34, "gender": "MALE", "seatLabel": "S1-1A", "farePoisha": 132800 }],
     "contact": { "email": "a@example.com", "phone": "+8801712345678" },
-    "createdAt": "2026-12-08T10:14:00.000Z",
-    "expiresAt": "2026-12-08T10:24:00.000Z",
     "confirmedAt": null,
     "cancelledAt": null,
-    "refundEligible": false
+    "cancellationReason": null,
+    "refundEligible": false,
+    "refundReason": null
   }
 }
 ```
 
-Errors: `409 SEAT_UNAVAILABLE` with `details.seatIds[]` (nothing was created or charged); `409 STATE_CONFLICT` with `details.reason ∈ {TRIP_NOT_BOOKABLE, UNPAID_BOOKING_LIMIT, ACTIVE_SEAT_LIMIT}`; `422 IDEMPOTENCY_MISMATCH`; `429 RATE_LIMITED`.
+Errors: `409 SEAT_UNAVAILABLE` with `details.seatIds[]` and `details.seatLabels[]` (nothing was created or charged); `409 STATE_CONFLICT` with `details.reason ∈ {TRIP_NOT_BOOKABLE, UNPAID_BOOKING_LIMIT, PRICE_MISMATCH}`; `422 IDEMPOTENCY_MISMATCH` (same key, different payload); `400 VALIDATION_ERROR` (including a missing or malformed `Idempotency-Key`); `401 UNAUTHENTICATED`. Rate limiting is not wired yet and waits on `G-01`.
+
+Booking creation is capped at 3 unpaid bookings per passenger in this build; `ACTIVE_SEAT_LIMIT` is not enforced yet.
 
 ### 3.3 `GET /bookings`
 
-Query: `status?` (comma list), `cursor`, `limit`. Returns the caller's bookings, newest first.
+Query: `status?` (comma list of statuses), `limit` (1–50, default 20), `cursor`. Returns the caller's bookings, newest first:
+
+```json
+{
+  "data": [{ "id": "665e...", "pnr": "7K4M2P9XQZ", "status": "PENDING_PAYMENT", "seatCount": 1, "totalAmountPoisha": 132800 }],
+  "meta": { "nextCursor": "…", "hasMore": false }
+}
+```
+
+Rows use the summary shape (no passenger names, contact or ID numbers). Expired `PENDING_PAYMENT` rows are released before the page is read, so they come back as `EXPIRED`.
 
 ### 3.4 `GET /bookings/:id`
 
-Full booking (owner, staff, admin). `404` for non-owners. Includes `payment` summary when one exists:
+Full booking (owner, staff, admin). `404` for non-owners. Returns the detail shape shown in §3.2, including `passengers`, `contact` and the cancellation/refund fields. Includes a `payment` summary once payments exist:
 
 ```json
 { "payment": { "status": "SUCCESS", "paidAt": "2026-12-08T10:16:00.000Z", "amountPoisha": 250000 } }
 ```
 
 ### 3.5 `POST /bookings/:id/payments`
+
+> **Not implemented.** Online payment is deferred; the route does not exist yet and every booking stays `PENDING_PAYMENT` until it is cancelled or expires. The client states this instead of offering a pay button.
 
 No body. Reuses an active `INITIATED` payment or creates the next attempt.
 
@@ -315,7 +368,8 @@ The browser must navigate to `gatewayUrl`; it must not construct gateway request
 { "reason": "Change of plans" }
 ```
 
-`200` returns the booking with `status: "CANCELLED"`, `refundEligible`, `refundReason`. `409 STATE_CONFLICT` if already cancelled/refunded/expired or if the trip has departed.
+Only a `PENDING_PAYMENT` booking owned by the caller can be cancelled; the seats are released in the same transaction. `200` returns the booking with `status: "CANCELLED"`, `cancelledAt`, `cancellationReason`, `refundEligible`, `refundReason`. `409 STATE_CONFLICT` (with `details.status`) if the booking is already cancelled, expired, refunded or otherwise closed; `404 NOT_FOUND` for a foreign id. Staff and admin may read any booking but cannot cancel one through this route.
+
 
 ### 3.7 `GET /bookings/:id/ticket`
 
@@ -495,13 +549,13 @@ Duplicate deliveries are expected and produce no state change. `value_a`/`value_
 | Method | Path | Auth | Idempotent |
 | --- | --- | --- | --- |
 | GET | `/stations` | — | — |
-| GET | `/trips` | — | — |
+| GET | `/trips` (provisional: `trainId` + `serviceDate`) | — | — |
 | GET | `/trips/:tripId` | — | — |
 | GET | `/trips/:tripId/seat-map` | — | — |
 | GET | `/tickets/verify` | — | — |
 | POST | `/bookings` | passenger | **key required** |
 | GET | `/bookings`, `/bookings/:id` | passenger | — |
-| POST | `/bookings/:id/payments` | passenger | reuse active attempt |
+| POST | `/bookings/:id/payments` | passenger | reuse active attempt (not implemented) |
 | POST | `/bookings/:id/cancel` | passenger | conditional |
 | GET | `/bookings/:id/ticket` | owner/staff/admin | — |
 | GET | `/admin/*` | staff/admin | — |

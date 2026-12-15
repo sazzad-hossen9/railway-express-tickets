@@ -137,6 +137,57 @@ Flows (staging, sandbox gateway stub in a dedicated mode):
 
 Rules: no `page.waitForTimeout`; use role/test-id selectors; each test owns its data; gateway stub mode is a server flag, never a client-only mock.
 
+### 7.1 Interim catalogue search (ADR-027)
+
+While dated trips do not exist, `/search` and `GET /api/v1/trains/search` carry these checks. They move to the `/trips` suite when it replaces them.
+
+API (integration, real Mongo replica set):
+
+1. Only `active` trains with non-null `fromStation`, `toStation` and `durationMinutes` are returned; legacy rows and inactive trains never appear.
+2. `from`/`to` match case-insensitively and exactly; `test.*` matches nothing (regex is escaped), and a partial station name does not match.
+3. Supplying only `from` or only `to` searches that endpoint; supplying the same station twice returns `400 VALIDATION_ERROR`; `sort` outside `{duration, code}` returns `400`.
+4. `sort=duration` orders ascending by `durationMinutes`, `sort=code` by `code`; both stay deterministic across equal values.
+5. More than 50 matches returns exactly 50 with `meta.limit = 50`.
+6. The payload contains only `id`, `code`, `name`, `fromStation`, `toStation`, `durationMinutes` — never `createdBy`, `createdAt` or `updatedAt`.
+7. `GET /trains/stations` counts only active trains and returns `{name, trainCount}`.
+8. `Cache-Control` is `public, s-maxage=30` for search and `public, s-maxage=300` for stations.
+
+Browser (Playwright, guest session — no sign-in):
+
+9. `/search?from=…&to=…&sort=code` renders the committed search on first paint, keeps guest access and shows the URL in sync after a new search.
+10. Deep link with the same station in both fields shows the inline validation message and fires no request.
+11. Duration filter, sort toggle and the mobile edit/filter/sort sheets update the result count in the `aria-live` region; the empty state offers "Search all trains".
+12. API failure renders the retry card; a retry recovers without a full page reload.
+13. Desktop (1440 px) and mobile (360–390 px) have no horizontal overflow, and axe reports no serious/critical issues.
+
+### 7.2 Provisional trips and the booking flow (ADR-028)
+
+While trips are derived from the train summary and payment is deferred, these checks prove the parts that already exist. They move to the full booking suite when catalogue seats, fares and payment land.
+
+API (integration, real Mongo replica set):
+
+1. A trip opens for an active train with a complete service summary and a date inside today … today+30; opening it twice returns the same trip id (lazy upsert is idempotent).
+2. A malformed train id, an impossible date, a date beyond the horizon, an inactive train and a train without `fromStation`/`toStation`/`durationMinutes` are rejected with `400`/`404` and create nothing.
+3. The seat map lists the whole class layout, rejects an unknown `classCode` with `400`, and reports `AVAILABLE` for every seat on a fresh trip.
+4. `POST /bookings` without a session is `401`; with a session and no `Idempotency-Key` it is `400` and creates nothing.
+5. A mismatched `expectedTotalPoisha` is `409 STATE_CONFLICT` with `reason: PRICE_MISMATCH`; no booking row is written.
+6. A normal create answers `201`, `PENDING_PAYMENT`, one active `bookingseats` row per seat, and a 10-character PNR.
+7. The same `Idempotency-Key` and payload replays with `200`, `Idempotency-Replayed: true` and the same booking id; the same key with different seats is `422 IDEMPOTENCY_MISMATCH`.
+8. A second passenger booking the same seats gets `409 SEAT_UNAVAILABLE` with `details.seatLabels`, and those seats read `RESERVED` on the seat map.
+9. A foreign booking id answers `404` for another passenger; staff and admin may read it.
+10. The fourth unpaid booking answers `409` with `reason: UNPAID_BOOKING_LIMIT`.
+11. Cancelling a pending booking releases its seats (map back to `AVAILABLE`) and a second cancel is `409`.
+12. Freed seats can be booked again by another passenger.
+
+Browser (Playwright, signed-in passenger):
+
+13. Search → "View seats" → date/class/seat selection → passenger details → review → confirm lands on the booking detail with a PNR, a live 10-minute countdown and "no payment taken" copy.
+14. The seat labels on passenger, review and detail screens are identical and coach-qualified (`S1-1A`), never doubled (`S1-S1-1A`).
+15. Reloading the review step keeps the draft; a changed draft gets a fresh idempotency key, so a double submit creates one booking.
+16. Cancelling from the detail dialog moves the booking to `CANCELLED`, and the seats are free on the seat map again.
+17. `/bookings` lists only the caller's bookings, the status filters return the right subsets, and the list refreshes itself after a hold expires.
+18. Signed-out visits to `/bookings`, `/bookings/new`, `/bookings/new/review` and `/bookings/[id]` redirect to `/sign-in?next=…`; the API still answers `401` on its own.
+
 ## 8. Concurrency and load (k6)
 
 | Scenario | Load | Pass criteria |
@@ -215,7 +266,7 @@ Gates: any failing job blocks merge. `main` is protected; deployment requires gr
 | Requirement group | Tests |
 | --- | --- |
 | FR-01..FR-04 (search/map) | Unit fare, API integration, E2E 1, axe |
-| FR-10..FR-19 (booking/reservation) | I-01..I-12, E2E 3/5/12 |
+| FR-10..FR-19 (booking/reservation) | I-01..I-12, §7.2 1–18, E2E 3/5/12 |
 | FR-20..FR-26 (payment/ticket) | I-20..I-28, E2E 3/4/9, security abuse suite |
 | FR-30..FR-34 (cancel/refund) | I-08, I-24, E2E 6/8, UAT |
 | FR-40..FR-45 (admin) | Integration §6.4, E2E 7/8/10 |
